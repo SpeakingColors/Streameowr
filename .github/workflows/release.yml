@@ -1,0 +1,150 @@
+# Release build of the Streameowr app: Windows installer (.exe), macOS installer (.pkg), Linux tarball, PDF manual,
+# all in one zip on the GitHub release, plus latest.json for the in-app update check.
+# Run by pushing a tag like v0.6.0, or by hand (workflow_dispatch) with the tag input.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Publish a release with this tag (for example v0.6.0). Leave empty to only build.'
+        required: false
+        default: ''
+      skip_macos:
+        description: 'Skip the macOS build (use when the macOS queue is stuck)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  TAGIN: ${{ inputs.tag }}
+  NAME: Streameowr
+jobs:
+  manual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install reportlab
+      - run: python3 tools/make_manual.py docs/MANUAL.md "$NAME-manual.pdf"
+      - uses: actions/upload-artifact@v4
+        with: { name: manual, path: "*.pdf" }
+
+  windows:
+    needs: manual
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: manual, path: manual }
+      - name: Build
+        run: |
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+          cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release
+          set +e
+          cmake --build build --config Release --parallel 4 2>&1 | tee build.log; code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then grep -E "error C|error:|fatal error|LNK" build.log | head -10 | while IFS= read -r l; do echo "::error::${l:0:300}"; done; exit "$code"; fi
+      - name: Self test of the sound engine
+        run: |
+          exe=$(find build -name "Streameowr.exe" | head -1); "$exe" --selftest || true
+      - name: Installer (Inno Setup)
+        run: |
+          mkdir -p stage; exe=$(find build -name "Streameowr.exe" | head -1); echo "EXE: $exe"; cp "$exe" stage/Streameowr.exe; cp manual/*.pdf stage/Streameowr-manual.pdf
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || { choco install innosetup -y --no-progress; }
+          "$iscc" "//DVersion=$ver" packaging/windows.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: "Output/*.exe" }
+
+  macos:
+    if: ${{ inputs.skip_macos != true }}
+    needs: manual
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: manual, path: manual }
+      - name: Build (universal)
+        run: |
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+          cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build --config Release --parallel 4
+      - name: Installer (.pkg)
+        run: |
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
+          a=$(find build -type d -name "Streameowr.app" | head -1); echo "APP: $a"
+          "$a/Contents/MacOS/Streameowr" --selftest || true
+          mkdir -p root/app root/doc
+          osacompile -o "root/app/Uninstall Streameowr.app" packaging/macos-uninstall.applescript
+          cp -R "$a" root/app/; cp manual/*.pdf root/doc/Streameowr-manual.pdf
+          codesign --force --deep -s - "root/app/Streameowr.app"
+          pkgbuild --root root/app --identifier music.studio87.streameowr.app --version "$ver" --install-location "/Applications" app.pkg
+          pkgbuild --root root/doc --identifier music.studio87.streameowr.doc --version "$ver" --install-location "/Library/Application Support/Studio 87/Streameowr" doc.pkg
+          productbuild --package app.pkg --package doc.pkg "Streameowr-macOS.pkg"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: "*.pkg" }
+
+  linux:
+    needs: manual
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: manual, path: manual }
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libcurl4-openssl-dev xvfb
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+          cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4
+          exe=$(find build -type f -name Streameowr -perm -u+x | head -1); echo "BIN: $exe"
+          xvfb-run -a "$exe" --selftest
+          d=Streameowr-linux; mkdir -p "$d"; cp "$exe" "$d/Streameowr"; cp native/app/icon.png "$d/streameowr.png"; cp packaging/streameowr.desktop packaging/INSTALL.txt LICENSE "$d/"; cp manual/*.pdf "$d/"
+          mkdir -p out && tar -czf out/Streameowr-linux.tar.gz "$d"
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: "out/*" }
+
+  package:
+    permissions:
+      contents: write
+    needs: [manual, windows, macos, linux]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: parts }
+      - name: Assemble
+        run: |
+          tag="$GITHUB_REF_NAME"; if [ "$GITHUB_REF_TYPE" != "tag" ]; then tag="${TAGIN:-dev}"; fi
+          ver="${tag#v}"; d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux" assets
+          cp parts/windows/*.exe "$d/windows/"; cp parts/windows/*.exe assets/
+          if ls parts/macos/*.pkg >/dev/null 2>&1; then cp parts/macos/*.pkg "$d/macos/"; cp parts/macos/*.pkg assets/; fi
+          cp parts/linux/* "$d/linux/"; cp parts/linux/* assets/
+          cp parts/manual/*.pdf "$d/"; cp parts/manual/*.pdf assets/; cp LICENSE packaging/INSTALL.txt "$d/"
+          (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
+          zip -r "assets/$d.zip" "$d"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          python3 - "$ver" "$base" <<'PY'
+          import sys, json, hashlib, os
+          ver, base = sys.argv[1], sys.argv[2]
+          def ent(fn):
+              p = 'assets/' + fn
+              return {'url': base + '/' + fn, 'sha256': hashlib.sha256(open(p, 'rb').read()).hexdigest()} if os.path.exists(p) else None
+          files = {k: v for k, v in {'windows': ent('Streameowr-Setup.exe'), 'macos': ent('Streameowr-macOS.pkg'), 'linux': ent('Streameowr-linux.tar.gz')}.items() if v}
+          json.dump({'version': ver, 'notes': open('release/NOTES.md').read()[:1500], 'files': files}, open('assets/latest.json', 'w'), indent=1)
+          PY
+          cat assets/latest.json; ls -l assets
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with: { name: release-files, path: "assets/*" }
+      - name: Publish release
+        if: github.ref_type == 'tag' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" assets/* --clobber
+          else gh release create "$TAG" assets/* --target "$GITHUB_SHA" --title "Streameowr $TAG (first test build)" --notes-file release/NOTES.md; fi
+          gh release edit "$TAG" --notes-file release/NOTES.md

@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), WIN=$('#win'), STAGE=$('#stage');
 const h=(t,c,html,par)=>{const e=document.createElement(t);if(c)e.className=c;if(html!=null)e.innerHTML=html;if(par)par.appendChild(e);return e;};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, db2lin=d=>Math.pow(10,d/20), lin2db=l=>l>1e-6?20*Math.log10(l):-120;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const MAXCH=12, VER='0.5.0';
+const MAXCH=12, VER='0.6.0';
 const SET={theme:'purr',mode:'dark',tips:true,midi:{},dock:'right',disp:'clock',dtext:'',upd:1};
 try{Object.assign(SET,JSON.parse(localStorage.getItem('streameowr.settings3')||'{}'));}catch(e){}
 if(SET.theme==='light'){SET.theme='purr';SET.mode='light';}
@@ -60,7 +60,7 @@ const TD=new Float32Array(1024);
 function peakDb(an){an.getFloatTimeDomainData(TD);let m=0;for(let i=0;i<1024;i++){const a=TD[i]<0?-TD[i]:TD[i];if(a>m)m=a;}return lin2db(m);}
 let audioOn=false;
 function ensureAudio(){if(ctx.state!=='running')ctx.resume().then(()=>{audioOn=true;pwrUpd();}).catch(()=>{});}
-function pwrUpd(){const on=ctx.state==='running';$('#pwr').classList.toggle('on',on);$('#pwr').textContent=on?'■ AUDIO ON':'▶ START AUDIO';$('#eState').textContent=on?'running':'stopped';
+function pwrUpd(){const on=ctx.state==='running';$('#pwr').classList.toggle('on',on);$('#pwr').textContent=on?'■ AUDIO ON':'▶ AUDIO OFF';$('#eState').textContent=on?'running':'stopped';
   $('#eSr').textContent=(ctx.sampleRate/1000).toFixed(1)+' kHz';$('#eLat').textContent=(((ctx.baseLatency||0)+(ctx.outputLatency||0))*1000).toFixed(1)+' ms';}
 $('#pwr').addEventListener('click',()=>{if(ctx.state==='running')ctx.suspend().then(pwrUpd);else ensureAudio();});
 
@@ -249,7 +249,9 @@ const PGEN={
  'Clap':()=>gen(.5,t=>{let e=0;for(const d of [0,.012,.024,.04])if(t>=d)e=Math.max(e,Math.exp(-(t-d)*(d===.04?16:90)));return (Math.random()*2-1)*e*.6;}),
  'Riser':()=>gen(2,t=>((Math.random()*2-1)*.25+Math.sin(TAU*(200*t+300*t*t))*.3)*Math.pow(t/2,2)),
  'Ta-Da':()=>gen(1.3,t=>{const x=t<.14?t:t-.14,c=t<.14?[392,493.9,587.3]:[523.3,659.3,784];let v=0;for(const f of c)v+=saw(t,f);return Math.tanh(v*.7)*.8*Math.exp(-x*(t<.14?6:2.4));})};
-const PADS=[];const PDEF=[['Air Horn','gate','none'],['Alarm','gate','flash'],['Ba Dum Tss','oneshot','none'],['Boing','oneshot','shake'],['Laser','oneshot','none'],['Bleep','gate','none'],['Sad Trombone','oneshot','none'],['Bass Drop','gate','shake'],['Ding','oneshot','hearts'],['Clap','oneshot','none'],['Riser','gate','none'],['Ta-Da','oneshot','confetti'],['Tape Stop','oneshot','none',{ch:[0,1],lasts:0,end:'cut',fade:1.5,steps:[{kind:'tape',at:0,semi:-12,over:1.5,curve:'slow',stack:'Dream Drenched',fin:0}]}],['Dream Verb','oneshot','none',{ch:[0,2],lasts:0,end:'fade',fade:2,steps:[{kind:'stack',at:0,stack:'Dream Drenched',fin:.4,semi:-12,over:1.5,curve:'slow'}]}],['Game Over','oneshot','none',{ch:[0,1],lasts:5,end:'fade',fade:1.5,steps:[{kind:'tape',at:0,semi:-12,over:2,curve:'slow',stack:'Big Echo',fin:0},{kind:'stack',at:2,stack:'Big Echo',fin:.3,semi:-12,over:1.5,curve:'slow'}]}],['FX Off','oneshot','none',{ch:[0],lasts:0,end:'cut',fade:1.5,steps:[{kind:'bypass',at:0,stack:'All off',fin:0,semi:-12,over:1.5,curve:'lin'}]}]];
+const SNAME={gabber_kick:'Gabber Kick',sparkle:'Sparkle',snare:'Snare',snare_roll:'Snare Roll',fart_1:'Fart 1',fart_2:'Fart 2',fart_3:'Fart 3',fart_4:'Fart 4',fart_5:'Fart 5 (long)',fart_medley:'Fart Medley',laser_1:'Laser 1',laser_2:'Laser 2',space_laser:'Space Laser',wow:'Wow',boom:'Boom'};
+for(const k in SNAME)PGEN[SNAME[k]]=()=>SBUF[k]||gen(.05,()=>0);
+const PADS=[];const PDEF=[['Air Horn','gate','none'],['Alarm','gate','flash'],['Ba Dum Tss','oneshot','none'],['Fart 1','oneshot','shake'],['Sparkle','oneshot','none'],['Bleep','gate','none'],['Sad Trombone','oneshot','none'],['Bass Drop','gate','shake'],['Ding','oneshot','hearts'],['Gabber Kick','oneshot','none'],['Snare Roll','oneshot','none'],['Ta-Da','oneshot','confetti'],['Tape Stop','oneshot','none',{ch:[0,1],lasts:0,end:'cut',fade:1.5,steps:[{kind:'tape',at:0,semi:-12,over:1.5,curve:'slow',stack:'Dream Drenched',fin:0}]}],['Dream Verb','oneshot','none',{ch:[0,2],lasts:0,end:'fade',fade:2,steps:[{kind:'stack',at:0,stack:'Dream Drenched',fin:.4,semi:-12,over:1.5,curve:'slow'}]}],['Game Over','oneshot','none',{ch:[0,1],lasts:5,end:'fade',fade:1.5,steps:[{kind:'tape',at:0,semi:-12,over:2,curve:'slow',stack:'Big Echo',fin:0},{kind:'stack',at:2,stack:'Big Echo',fin:.3,semi:-12,over:1.5,curve:'slow'}]}],['FX Off','oneshot','none',{ch:[0],lasts:0,end:'cut',fade:1.5,steps:[{kind:'bypass',at:0,stack:'All off',fin:0,semi:-12,over:1.5,curve:'lin'}]}]];
 const padBus=G(.6);padBus.connect(INS[6].input);
 PDEF.forEach((d,i)=>{const pd={i,name:d[0],gen:d[0],mode:d[1],cut:true,choke:false,vfx:d[2],snd:true,col:PCOL[i%8],buf:null,rbuf:null,pk:null,voices:[],looping:false};const o={own:()=>pd.name||'Pad '+(i+1)};
   pd.p=param('pad'+i,'Pad',0,1,0,'',{trig:1,tog:1,own:o.own});pd.p.cb.push(v=>{if(v)padDown(pd);else padUp(pd);});
@@ -257,7 +259,9 @@ PDEF.forEach((d,i)=>{const pd={i,name:d[0],gen:d[0],mode:d[1],cut:true,choke:fal
     fin:param('pad'+i+'.fin','Fade in',0,500,0,'ms',o),fout:param('pad'+i+'.fout','Fade out',0,2000,0,'ms',o),gain:param('pad'+i+'.gain','Level',-24,24,0,'dB',o),semi:param('pad'+i+'.semi','Pitch',-12,12,0,'st',o),rev:param('pad'+i+'.rev','Reverse',0,1,0,'',{tog:1,own:o.own})};
   pd.h={kind:'pad',sid:'pad'+i+'fx',cur:'limit',fxOpen:false,el:null,cin:G(),cout:G(),anPre:AN(),anPost:AN(),get name(){return pd.name||'Pad '+(i+1);}};pd.h.cin.connect(pd.h.cout);pd.h.cin.connect(pd.h.anPre);pd.h.cout.connect(pd.h.anPost);pd.h.cout.connect(padBus);addFx(pd.h,pd.h.sid);pd.act=d[3]?JSON.parse(JSON.stringify(d[3])):{ch:[0],lasts:0,end:'cut',fade:1.5,steps:[]};pd.actOn=false;pd.run=null;if(d[3]){pd.snd=false;pd.gen='';}
   pd.q.start.cb.push(v=>{if(v>pd.q.end.val-.01)pd.q.end.set(Math.min(1,v+.01));});pd.q.end.cb.push(v=>{if(v<pd.q.start.val+.01)pd.q.start.set(Math.max(0,v-.01));});PADS.push(pd);});
-function padBuf(pd){if(!pd.buf&&pd.gen&&PGEN[pd.gen])pd.buf=PGEN[pd.gen]();return pd.buf;}
+const SBUF={};const SKEY=n=>{for(const k in (typeof SNAME==='object'?SNAME:{}))if(SNAME[k]===n)return k;return n.toLowerCase().replace(/[^a-z]+/g,'_');};
+if(typeof SMP==='object')for(const k in SMP){const bin=atob(SMP[k]),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);ctx.decodeAudioData(u.buffer).then(b=>{SBUF[k]=b;PADS.forEach(pd=>{if(pd.gen&&SKEY(pd.gen)===k){pd.buf=null;pd.rbuf=null;pd.pk=null;}});},()=>{});}
+function padBuf(pd){if(!pd.buf&&pd.gen&&PGEN[pd.gen])pd.buf=SBUF[SKEY(pd.gen)]||PGEN[pd.gen]();return pd.buf;}
 function padSrc(pd){const b=padBuf(pd);if(!b||!pd.q.rev.val)return b;if(!pd.rbuf){pd.rbuf=ctx.createBuffer(b.numberOfChannels,b.length,b.sampleRate);for(let c=0;c<b.numberOfChannels;c++){const s=b.getChannelData(c),d=pd.rbuf.getChannelData(c),n=b.length;for(let i=0;i<n;i++)d[i]=s[n-1-i];}}return pd.rbuf;}
 function padSet(pd,buf,name){padStop(pd);pd.buf=buf;pd.rbuf=null;pd.pk=null;pd.gen='';if(name!=null)pd.name=name;for(const k in pd.q)pd.q[k].set(pd.q[k].def);padDraw(pd);}
 function padStop(pd,tc){const t=ctx.currentTime;tc=tc||.004;for(const v of pd.voices){v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,tc);try{v.n.stop(t+tc*7);}catch(e){}}pd.voices=[];pd.looping=false;if(pd.el)pd.el.classList.remove('hit');}
@@ -308,11 +312,11 @@ function buildPads(){const g=$('#padg');PADS.forEach(pd=>{const e=pd.el=h('div',
   e.addEventListener('pointerup',ev=>{if(!ev.target.classList.contains('pe'))padUp(pd);});e.addEventListener('pointercancel',()=>padUp(pd));
   e.addEventListener('contextmenu',ev=>{ev.preventDefault();ev.stopPropagation();if($('#menu').style.display!=='block')padMenu(pd,ev);});dropZone(e,(b,n)=>{padSet(pd,b,n);toast('Loaded on pad '+(pd.i+1)+': '+n);});});
   $('#padStop').onclick=padStopAll;$('#padDet').onclick=()=>FL.pads?dock('pads'):detach('pads');floatDrag('pads',$('#pads .rowh'));floatUI('pads');}
-function padMenu(pd,ev){const has=!!(pd.name||pd.buf);const it=[{ctl:pd.q.gain,host:pd.h},['Edit: sound, effects, action…',()=>padEdit(pd)],['Load or replace sound…',()=>padLoad(pd)],['Rename',()=>askText('Pad name',pd.name,v=>{pd.name=v.slice(0,18);padDraw(pd);})],'-',
+function padMenu(pd,ev){const has=!!(pd.name||pd.buf);const it=[{ctl:pd.q.gain,host:pd.h},['Edit: sound, effects, action…',()=>padEdit(pd)],['Load or replace sound…',()=>padLoad(pd)],['Pick a built-in sound…',()=>setTimeout(()=>menu(Object.keys(PGEN).sort().map(n=>[n,()=>{padStop(pd);pd.buf=null;pd.rbuf=null;pd.pk=null;pd.gen=n;pd.name=n.slice(0,18);pd.snd=true;for(const k in pd.q)pd.q[k].set(pd.q[k].def);padDraw(pd);toast('Pad '+(pd.i+1)+': '+n);}]),pd.el),0)],['Rename',()=>askText('Pad name',pd.name,v=>{pd.name=v.slice(0,18);padDraw(pd);})],'-',
    ...Object.keys(MODES).map(m=>[(pd.mode===m?'● ':'○ ')+MODES[m],()=>{padStop(pd);pd.mode=m;padDraw(pd);}]),'-',
    [(pd.cut?'● ':'○ ')+'Pressing again cuts and restarts',()=>{pd.cut=true;padDraw(pd);}],[(pd.cut?'○ ':'● ')+'Pressing again layers on top',()=>{pd.cut=false;padDraw(pd);}],[(pd.choke?'✓ ':'   ')+'Cuts all other pads',()=>{pd.choke=!pd.choke;}],[(pd.snd?'✓ ':'   ')+'Plays its sound',()=>{pd.snd=!pd.snd;padDraw(pd);}],'-',
    ...Object.keys(VFX).map(v=>[(pd.vfx===v?'● ':'○ ')+VFX[v],()=>{pd.vfx=v;padDraw(pd);if(v!=='none'&&!videoOn)toast('Open VIDEO to see visual effects');}]),'-',{sw:PCOL,pick:c=>{pd.col=c;padDraw(pd);}},
-   ['MIDI learn this pad',()=>{setLearnMode(true);setLearn(pd.p,pd.el);}],['Delete sound and clear pad',()=>padClear(pd)]];menu(has?it:[it[1],it[2],it[3],'-',it[it.length-2]],ev);}
+   ['MIDI learn this pad',()=>{setLearnMode(true);setLearn(pd.p,pd.el);}],['Delete sound and clear pad',()=>padClear(pd)]];menu(has?it:[it[1],it[2],it[3],it[4],'-',it[it.length-2]],ev);}
 let fileFor=null;$('#file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(fileFor)loadFile(f,fileFor);});
 /* the pad sound editor */
 let PEDIT=null;
@@ -620,7 +624,7 @@ function applySnap(o){if(!o||typeof o!=='object'||typeof o.p!=='object')return f
   if(Array.isArray(o.pads))o.pads.forEach((d,i)=>{const p=PADS[i];if(!p||!d)return;padStop(p);if(typeof d.name==='string')p.name=d.name.slice(0,18);if(d.name===''&&d.gen===''){p.buf=null;p.rbuf=null;p.pk=null;}if(typeof d.gen==='string'&&(d.gen===''||PGEN[d.gen])){if(d.gen!==p.gen){p.buf=null;p.rbuf=null;p.pk=null;}p.gen=d.gen;}const lm={retrig:'oneshot',overlap:'oneshot',hold:'gate'}[d.mode]||d.mode;if(MODES[lm])p.mode=lm;p.cut=d.mode==='overlap'?false:d.cut!==false;p.choke=d.choke===true;p.actOn=false;p.run=null;p.el&&p.el.classList.remove('act');if(d.act&&Array.isArray(d.act.ch)&&Array.isArray(d.act.steps)){const N=(v,a,b,df)=>typeof v==='number'&&isFinite(v)?clamp(v,a,b):df;p.act={ch:d.act.ch.filter(x=>Number.isInteger(x)&&x>=0&&x<MAXCH),lasts:N(d.act.lasts,0,30,0),end:d.act.end==='fade'?'fade':'cut',self:d.act.self===true,fade:N(d.act.fade,.1,10,1.5),steps:d.act.steps.slice(0,4).filter(x=>x&&SK[x.kind]).map(x=>({kind:x.kind,at:N(x.at,0,30,0),stack:String(x.stack||'All off'),fin:N(x.fin,0,10,0),semi:N(x.semi,-12,12,-12),over:N(x.over,.1,20,1.5),curve:CURV[x.curve]?x.curve:'lin',fx:FXD[x.fx]?x.fx:'eq',prm:FXD[FXD[x.fx]?x.fx:'eq'].p.some(q=>q[0]===x.prm)?x.prm:FXD[FXD[x.fx]?x.fx:'eq'].p[0][0],from:N(x.from,-1e5,1e5,0),to:N(x.to,-1e5,1e5,0),pts:Array.isArray(x.pts)?x.pts.slice(0,12).filter(q=>Array.isArray(q)&&q.length===2).map(q=>[N(q[0],0,1,0),N(q[1],0,1,0)]):null})).map(x=>{if(x.curve==='pts'&&(!x.pts||x.pts.length<2))x.curve='lin';return x;})};}if(VFX[d.vfx])p.vfx=d.vfx;p.snd=d.snd!==false;if(/^#[0-9a-f]{6}$/i.test(d.col))p.col=d.col;if(p.el)padDraw(p);});
   setMon(Number.isInteger(o.mon)?clamp(o.mon,0,nOut-1):5);if(o.dev===0||o.dev===1)M.dev=o.dev;for(const s of [...INS,...OUTS,...PADS.map(p=>p.h)])rechain(s);buildRows();selUpd();return true;}
 let SC=[],scI=0;
-function initScenes(){const base=snap();const clean=JSON.parse(JSON.stringify(base));clean.p={};clean.ins.forEach(x=>x.test=0);clean.pads=clean.pads.map((x,i)=>({name:'',gen:'',mode:'oneshot',cut:true,choke:false,vfx:'none',snd:true,col:PCOL[i%8],act:{ch:[0],lasts:0,end:'cut',fade:1.5,steps:[]}}));const mk=(n,f)=>{applySnap(base);f();const s=snap();return{name:n,fac:1,d:s};};const q=(id,v)=>P[id].set(v);
+function initScenes(){INS.forEach(s=>setTest(s,0));const base=snap();const clean=JSON.parse(JSON.stringify(base));clean.p={};clean.ins.forEach(x=>x.test=0);clean.pads=clean.pads.map((x,i)=>({name:'',gen:'',mode:'oneshot',cut:true,choke:false,vfx:'none',snd:true,col:PCOL[i%8],act:{ch:[0],lasts:0,end:'cut',fade:1.5,steps:[]}}));const mk=(n,f)=>{applySnap(base);f();const s=snap();return{name:n,fac:1,d:s};};const q=(id,v)=>P[id].set(v);
   SC=[{name:'Clean Slate',fac:1,d:clean},{name:'Demo: Streamer',fac:1,d:base},
    mk('Just Chatting',()=>{q('in1.mute',1);q('in3.fader',.42);q('in0.reverb.on',1);q('in0.reverb.wet',12);}),
    mk('Late Night Quiet',()=>{q('m.fader',.55);q('in1.fader',.48);q('in0.comp.thr',-30);q('in6.fader',.5);}),
@@ -717,9 +721,9 @@ function drawInfo(on,idle,t){if(!IG)IG=sizeCanvas($('#icv'),IW,IH);const g=IG;if
 /* ---------- start ---------- */
 setTheme(SET.theme);buildPads();buildMaster();buildRows();
 {const z=$('#mz'),H=z.offsetHeight;M.H=H;M.g=sizeCanvas(M.cv,70,H);M.cv.addEventListener('click',M.clickReset);}
-/* first scene: voice chain on the mic, limiter on the stream mix, three test sounds running */
+/* first scene: voice chain on the mic, limiter on the stream mix, no test sounds: channels are silent until something real, or a test sound picked in ROUTING, feeds them */
 P['in0.eq.on'].set(1);P['in0.eq.lg'].set(-3);P['in0.eq.lf'].set(90);P['in0.eq.hg'].set(2.5);P['in0.comp.on'].set(1);P['in0.limit.on'].set(1);P['out0.limit.on'].set(1);P['in1.fader'].set(.6);P['in3.fader'].set(.5);P['in6.fader'].set(.7);
-initScenes();INS.forEach((s,i)=>setTest(s,i<nIn?s.test:0));setMon(5);layout();pwrUpd();markMapped();
+initScenes();setMon(5);layout();pwrUpd();markMapped();
 if(document.fonts){['800 12px "Barlow Condensed"','700 12px "Barlow Condensed"','600 12px "JetBrains Mono"','700 12px "JetBrains Mono"'].forEach(f=>{try{document.fonts.load(f);}catch(e){}});document.fonts.ready.then(()=>{layout();});}
-info('STREAMEOWR','CLEAN SLATE','pick the Demo scene with ► to hear it right away');requestAnimationFrame(frame);
+info('STREAMEOWR','CLEAN SLATE','pick the Demo scene with ► for ready-made pads and a voice chain');requestAnimationFrame(frame);
 window.__S={P,INS,OUTS,PADS,SC,M,ctx};

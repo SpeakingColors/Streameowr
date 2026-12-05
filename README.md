@@ -17,7 +17,7 @@ A streamer's mixer, sound pad board and picture desk in one window. Part of the 
 
 ## Status
 
-Version 0.5 is the interface with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The native app for Windows, macOS and Linux is being built from this exact interface; its tested core has started in `native/`. Manual: [docs/MANUAL.md](docs/MANUAL.md). See [ROADMAP.md](ROADMAP.md).
+Version 0.6 is the first test build of the real app (Windows, macOS, Linux), plus the same interface as a web page with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The native app for Windows, macOS and Linux is being built from this exact interface; its tested core has started in `native/`. Manual: [docs/MANUAL.md](docs/MANUAL.md). See [ROADMAP.md](ROADMAP.md).
 
 Build the page: `python3 ui/build.py path/to/cat-ui/assets/wood/cat-wood.css`
 
@@ -30,3 +30,12 @@ Collects nothing. Never goes online.
 AGPL-3.0-or-later. Forks are welcome and on their own: this repo takes no pull requests or issues.
 
 Support: https://ko-fi.com/studio87
+
+## Download
+Installers are on the [Releases page](https://github.com/SpeakingColors/Streameowr/releases). First test build: not tried on real hardware yet.
+
+## Build it yourself
+`cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build`. After changing the page in `ui/`, run `python3 ui/build.py` and `python3 tools/export_native.py` so the app picks up the new layout.
+
+## Fonts and sounds
+Barlow Condensed and JetBrains Mono are under the SIL Open Font License (see `native/app/fonts`). Factory pad sounds are in `assets/pads`.

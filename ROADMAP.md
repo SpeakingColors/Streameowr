@@ -26,3 +26,8 @@
 - How it compares with OBS and Streamlabs, and the three stages: see docs/COMPARISON.md.
 - Manual: docs/MANUAL.md (the PDF with pictures is built for the first installer release).
 - Free effect order, cut and paste in the pad sound editor, actions on output channels.
+
+## 0.6: first native build
+Done: native window drawn from the exported page layout, sound engine with all 14 effects, devices and extra devices, routing, pads with sound library, actions, MIDI learn, scenes, panic button, update check (GitHub Releases, SHA-256), installers and CI.
+
+Not done: test on real Windows and macOS hardware; screen, window and game capture; program picture, text and visual effects; virtual camera; streaming; own virtual audio driver; signed update file (Ed25519 key); code signing; Flatpak; animated GIF on the native display; cut and paste in the pad sound editor; detachable pads and video windows in the app; recording to files.

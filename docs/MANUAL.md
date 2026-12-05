@@ -1,13 +1,24 @@
 # Streameowr manual
 
-Version 0.5 of the interface. Studio 87, cat suite. Free and open source.
+Version 0.6. Studio 87, cat suite. Free and open source.
+
+![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
 ## 1. The window in one minute
 - **Top row: INPUTS.** Everything that comes in: microphone, game, chat, music, browser, the computer's own sound, the sound pads.
 - **Middle row: OUTPUTS.** The mixes that go out: the stream mix, mic only, game only, headphones, the Xbox send, the recording.
 - **Bottom: SOUND PADS.**
 - **Right: the display, the buttons, the engine panel and MASTER OUT.**
-- The first start is a **Clean Slate**: nothing changed, no effects, empty pads. Press ► next to the scene name to load **Demo: Streamer** and hear something right away.
+- The first start is a **Clean Slate**: nothing changed, no effects, empty pads. Press ► next to the scene name to load **Demo: Streamer**: a ready voice chain and pads full of sounds.
+- **AUDIO ON** in the top bar is a panic button. If anything ever goes wrong, press it and every sound is cut at once. Press it again to bring the sound back.
+
+## 1b. First setup: the sound card
+1. Press SETTINGS. Under SOUND CARD pick your audio interface for Output and Input, and tick the channels you use.
+2. MASTER PLAYS ON: choose the outputs your headphones or speakers are on.
+3. To feed OBS, Discord or a DAW, install a virtual cable (VB-CABLE on Windows, BlackHole on macOS), then click it under MORE OUTPUTS.
+4. Press ROUTING and pick, for each input, where its sound comes from, and for each output, where it is sent.
+
+![Settings: sound card on the left, extra devices, look and updates on the right.](tour/settings.png)
 
 ## 2. A channel, top to bottom
 | Control | What it does |
@@ -25,7 +36,8 @@ Version 0.5 of the interface. Studio 87, cat suite. Free and open source.
 Every knob: drag up or down, hold Shift for fine moves, double click to reset, or use the mouse wheel.
 
 ## 3. Effects
-Order, left to right: Gate, EQ, De-Esser, Compressor, OTT, Voice Pitch, Robot, Devil, Chorus, Phaser, Delay, Reverb, Clipper, Limiter. The limiter is always last.
+Usual order, left to right: Gate, EQ, De-Esser, Compressor, OTT, Voice Pitch, Robot, Devil, Chorus, Phaser, Delay, Reverb, Clipper, Limiter.
+- Right click an effect name to move it earlier or later in the chain.
 - Click an effect name to look at it. Click it again to switch it on or off.
 - **PRESETS** holds settings for the one effect. **STACKS** holds whole chains. The + beside each saves your own.
 
@@ -34,7 +46,9 @@ Order, left to right: Gate, EQ, De-Esser, Compressor, OTT, Voice Pitch, Robot, D
 **Example: a quick joke voice.** Click Devil, then ON. Add a little Dry so words stay clear.
 
 ## 4. Routing
-Press ROUTING. Each input row shows where it comes from, a test sound, and the outputs it feeds. Each output row shows where it is sent and the name other apps see.
+Press ROUTING. Each input row shows where it comes from and the outputs it feeds. Each output row shows where it is sent.
+
+![Routing: every input and output in plain rows.](tour/routing.png)
 
 **Example: record your voice and the game on separate tracks.** Mic feeds "Mic Only", Game feeds "Game Only", both feed "Stream Mix". In your recording app, pick those three as audio sources, one track each.
 **Example: friends on Xbox hear your processed mic and your pads.** Mic and SFX feed "Xbox Send", which goes to the second output of the sound card, then by cable to the controller's headset jack.
@@ -42,7 +56,10 @@ Press ROUTING. Each input row shows where it comes from, a test sound, and the o
 ## 5. Sound pads
 - Click to play. Keys 1 to 8 and Q to I play them too. Space stops everything.
 - Drop a sound file on a pad to load it.
-- Right click, or the ⋯ on the pad, opens the menu: level with a meter, the editor, load, rename, mode, visual effect, colour, MIDI learn, clear.
+- Right click, or the ⋯ on the pad, opens the menu: the editor, load, built-in sounds, rename, mode, level, colour, MIDI learn, clear.
+- **Built-in sounds**: air horn, alarm, ba dum tss, bass drop, boom, ding, drums, farts, lasers, sparkle, ta-da, wow and more. Pick one from the pad menu.
+
+![The pad editor: trim, fades, level and pitch, the pad's own effects on the right, and the action with its timeline.](tour/pad.png)
 
 **Modes.** One shot plays to its end. Hold plays only while pressed. Loop runs until pressed again. "Pressed again" either cuts and restarts, or layers.
 **Example: the alarm stutter.** Alarm on Hold: tap, tap, tap, then hold for the long one.
@@ -83,5 +100,10 @@ VIDEO opens the picture side: sources, and the program picture with a movable we
 - The row under MIDI / VIDEO / SCENES switches colour theme and dark or light.
 - Scenes store the whole desk. SAVE asks before overwriting. Scene files end in `.streameowr`.
 
-## 11. What the browser version cannot do
-It has no access to your sound card, cameras or other apps, so channels play test sounds and video shows test cards. OTT and tape stop are simplified. The installed app does the real thing.
+## 11. Not in this version yet
+- Screen, window and game capture, the program picture with text and visual effects, a virtual camera and streaming by itself. For now, use OBS for the picture and Streameowr for every sound.
+- The video side shows cameras and capture cards on Windows and macOS only.
+- The app's own virtual audio driver. Use VB-CABLE or BlackHole.
+
+## 12. The web page version
+The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.

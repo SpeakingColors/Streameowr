@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Streameowr
+Comment=Streamer mixer, sound pads and picture desk
+Exec=Streameowr
+Icon=streameowr
+Categories=AudioVideo;Audio;Mixer;
+Terminal=false

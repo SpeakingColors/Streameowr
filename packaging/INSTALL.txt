@@ -1,0 +1,30 @@
+STREAMEOWR, by Studio 87. Free and open source (AGPL-3.0-or-later). Collects nothing.
+
+WINDOWS
+  Run windows\Streameowr-Setup.exe. It installs to Program Files\Studio 87\Streameowr and adds a Start menu
+  group Studio 87\Streameowr with the app, the manual and the uninstaller.
+  Windows may show "Windows protected your PC" because the installer is not signed yet: click More info, then Run anyway.
+  To send a mix to OBS, Discord or a DAW you need a virtual cable. VB-CABLE (vb-audio.com/Cable) is the usual free one.
+  Install it, then in Streameowr: SETTINGS, MORE OUTPUTS, click "CABLE Input". In ROUTING send an output to it.
+  In OBS or Discord pick "CABLE Output" as the microphone or audio input.
+
+macOS
+  Open macos\Streameowr-macOS.pkg. If macOS says it cannot check the developer: right click the file, Open, Open.
+  The app goes to Applications, next to "Uninstall Streameowr".
+  For a virtual cable use BlackHole (existential.audio/blackhole).
+
+LINUX
+  Unpack linux\Streameowr-linux.tar.gz anywhere and start the file "Streameowr" inside.
+  Optional menu entry: copy streameowr.desktop to ~/.local/share/applications and streameowr.png to ~/.local/share/icons,
+  and put the Streameowr file somewhere on your PATH (for example ~/.local/bin).
+  Camera pictures are not in the Linux build yet.
+
+YOUR FILES
+  Scenes and settings are kept in:
+    Windows  %APPDATA%\Studio 87\Streameowr
+    macOS    ~/Library/Application Support/Studio 87/Streameowr
+    Linux    ~/.config/Studio 87/Streameowr
+  Uninstalling keeps them unless you choose to delete them.
+
+UPDATES
+  The app can look at this project's GitHub release page for a newer version (Settings, UPDATES). It sends nothing about you.
