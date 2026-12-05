@@ -84,7 +84,7 @@ jobs:
           pkgbuild --root root/doc --identifier music.studio87.streameowr.doc --version "$ver" --install-location "/Library/Application Support/Studio 87/Streameowr" doc.pkg
           productbuild --package app.pkg --package doc.pkg "Streameowr-macOS.pkg"
       - uses: actions/upload-artifact@v4
-        with: { name: macos, path: "*.pkg" }
+        with: { name: macos, path: "Streameowr-macOS.pkg" }
 
   linux:
     needs: manual
