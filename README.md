@@ -1,0 +1,32 @@
+# Streameowr
+
+A streamer's mixer, sound pad board and picture desk in one window. Part of the Studio 87 cat suite. Free and open source.
+
+![Streameowr](docs/screenshot.png)
+
+## What it does
+
+- **Inputs on top, outputs under them, sound pads at the bottom, master on the right.**
+- Every channel: gain, high, mid, low, fader, level meter in dB, mute, solo, and an **FX** button that opens the effects right beside the channel.
+- Effects per channel: noise gate, equalizer, de-esser, compressor, voice pitch, robot voice, evil devil voice, chorus, delay, reverb, soft clipper and a limiter that is always last.
+- **Routing view** in plain rows: where each input comes from, which outputs it feeds, and under which name each output shows up in OBS, Streamlabs, Discord or a DAW.
+- **Sound pads**: drop a sound on a pad, click again and again to restart it, right click for rename, mode, colour and a visual effect.
+- **MIDI learn**: press MIDI, click any control, move something on your controller.
+- **Video side**: game and camera pictures, plus a program picture with a movable webcam box, text and visual effects.
+- Scenes store the whole desk. Three colour themes. Resizable from every side and corner.
+
+## Status
+
+Version 0.1 is the interface with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The native app for Windows, macOS and Linux is being built from this exact interface. See [ROADMAP.md](ROADMAP.md).
+
+Build the page: `python3 ui/build.py path/to/cat-ui/assets/wood/cat-wood.css`
+
+## Privacy
+
+Collects nothing. Never goes online.
+
+## Licence
+
+AGPL-3.0-or-later. Forks are welcome and on their own: this repo takes no pull requests or issues.
+
+Support: https://ko-fi.com/studio87

@@ -1,0 +1,67 @@
+<div id="stage"><div id="win" data-theme="soda">
+<div class="cheek l" data-tip="Double click the wood to go back to the default size."></div><div class="cheek r" data-tip="Double click the wood to go back to the default size."></div>
+<div id="hdr">
+<svg id="logo" viewBox="0 0 512 44" width="512" height="44" aria-label="Streameowr">
+<defs><linearGradient id="lg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FEE400"/><stop offset=".55" stop-color="#FF9000"/><stop offset="1" stop-color="#FF1383"/></linearGradient>
+<linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF7BB1"/><stop offset=".5" stop-color="#FF00CF"/><stop offset="1" stop-color="#7900E3"/></linearGradient>
+<linearGradient id="lg3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#02EBBA"/><stop offset="1" stop-color="#6CC9F5"/></linearGradient></defs>
+<g transform="translate(2,3) scale(.5)"><path d="M30 52 L38 28 L56 44 L72 44 L90 28 L98 52 Q104 68 92 86 Q80 100 64 100 Q48 100 36 86 Q24 68 30 52 Z" fill="url(#lg2)" transform="translate(-26,-26)"/><circle cx="26" cy="40" r="6" fill="#0b0b0d"/><circle cx="50" cy="40" r="6" fill="#0b0b0d"/><path d="M32 54 Q38 60 44 54" stroke="#0b0b0d" stroke-width="3" fill="none" stroke-linecap="round"/>
+<path d="M-2 44 H10 M-2 52 H10 M66 44 H78 M66 52 H78" stroke="url(#lg3)" stroke-width="2.5" stroke-linecap="round"/></g>
+<text x="50" y="31" font-family="'Barlow Condensed',sans-serif" font-weight="900" font-style="italic" font-size="34" letter-spacing="1.5" fill="#000" opacity=".55" transform="translate(2,2)">STREAMEOWR</text>
+<text x="50" y="31" font-family="'Barlow Condensed',sans-serif" font-weight="900" font-style="italic" font-size="34" letter-spacing="1.5"><tspan fill="url(#lg1)">STREA</tspan><tspan fill="url(#lg2)">MEOW</tspan><tspan fill="url(#lg1)">R</tspan></text>
+<path d="M336 22 h10 l4 -6 l5 12 l5 -16 l5 16 l4 -8 l3 2 h88" stroke="url(#lg3)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="337" y="38" font-family="'Barlow Condensed',sans-serif" font-weight="800" font-size="8.5" letter-spacing="2.6" fill="#02EBBA">STREAM · MIX · MEOW</text>
+</svg>
+<div class="tabs"><b id="tMix" class="on" data-tip="The mixer: inputs on top, outputs under them, sound pads at the bottom.">MIXER</b><b id="tRt" data-tip="Routing: see and set in plain rows what goes where, and how each output shows up in other apps.">ROUTING</b></div>
+<div id="scene" data-tip="Scenes store the whole desk: levels, EQ, effects, routing, names and pads."><i id="scP">◄</i><div id="scName">Streamer Default</div><i id="scN">►</i></div>
+<div class="hb" id="scSave" data-tip="Save the desk as a scene. Asks before overwriting.">SAVE</div>
+<div class="hb go" id="pwr" data-tip="Starts and stops the sound engine.">▶ START AUDIO</div>
+<div id="brand"><div class="s">STUDI<svg width="20" height="19" viewBox="26 26 80 76" style="margin:0 1px;transform:translateY(1.5px)"><path d="M30 52 L38 28 L56 44 L72 44 L90 28 L98 52 Q104 68 92 86 Q80 100 64 100 Q48 100 36 86 Q24 68 30 52 Z" fill="currentColor"/><path d="M41 67 Q51 58 61 67 Q51 74 41 67 Z" fill="#141217"/><path d="M67 67 Q77 58 87 67 Q77 74 67 67 Z" fill="#141217"/></svg><span>87</span></div><small>CAT SUITE</small></div>
+</div>
+<div id="main">
+<div id="left">
+ <div class="pan row" id="rowIn"><div class="rowh"><span class="ttl">INPUTS</span><small>mics, games, apps and the computer's own sound</small><div class="cnt">CHANNELS <b data-cnt="in-">−</b><u id="nIn">8</u><b data-cnt="in+">+</b></div></div><div class="strips" id="sIn"></div></div>
+ <div class="pan row" id="rowOut"><div class="rowh"><span class="ttl">OUTPUTS</span><small>each one can feed OBS, Discord, a DAW or a real jack</small><div class="cnt">CHANNELS <b data-cnt="out-">−</b><u id="nOut">8</u><b data-cnt="out+">+</b></div></div><div class="strips" id="sOut"></div></div>
+ <div id="rt">
+  <div class="pan rtp"><div class="rowh"><span class="ttl">INPUTS · WHAT COMES IN, AND WHERE IT GOES</span></div><div class="rtg" id="rtIn"></div></div>
+  <div class="pan rtp"><div class="rowh"><span class="ttl">OUTPUTS · WHERE EACH MIX IS SENT</span></div><div class="rtg" id="rtOut"></div></div>
+ </div>
+ <div class="pan" id="pads"><div class="rowh"><span class="ttl">SOUND PADS</span><small>drop a sound on a pad · click again and again to restart it · right click for more</small></div><div id="padg"></div></div>
+</div>
+<div id="right">
+ <div id="info" data-tip="Shows what you touch: name, value and channel. Shows the clock when idle."><div id="i1"></div><div id="i2"></div><div id="i3"></div></div>
+ <div id="btns">
+  <div class="hb" id="bMidi" data-tip="MIDI learn: press this, click any knob, fader, button or pad, then move a control on your MIDI device. Done.">MIDI</div>
+  <div class="hb" id="bVid" data-tip="Opens the video side: game picture and webcam picture.">VIDEO</div>
+  <div class="hb" id="bScn" data-tip="Scene manager: rename, delete, export and import.">SCENES</div>
+  <div class="hb" id="bSet" data-tip="Settings: colours, info bubbles, audio device, channel counts and the MIDI list.">SETTINGS</div>
+  <div class="hb" id="bGuide" data-tip="Short guide and keyboard shortcuts.">GUIDE</div>
+  <div class="hb" id="bAbout" data-tip="About and support.">ABOUT</div>
+ </div>
+ <div class="pan" id="sess">
+  <span class="ttl">ENGINE</span>
+  <div class="kv">STATE <b id="eState">stopped</b></div>
+  <div class="kv">SAMPLE RATE <b id="eSr">-</b></div>
+  <div class="kv">ROUND TRIP <b id="eLat">-</b></div>
+  <div class="kv">MIDI <b id="eMidi">no device yet</b></div>
+  <div class="kv">LOAD <div id="cpu"><i></i></div></div>
+  <span class="ttl" style="margin-top:4px">LAST MOVES</span>
+  <div id="hist" style="flex:1;min-height:0;overflow:hidden;font:600 10.5px/15px 'JetBrains Mono',monospace;color:var(--dim)"></div>
+ </div>
+ <div class="pan" id="master">
+  <div class="rowh"><span class="ttl">MASTER OUT</span></div>
+  <div class="kv">LISTEN TO <div class="sel" id="mSrc" data-tip="Which output mix you hear on the master."></div></div>
+  <div class="kv">PLAYS ON <div class="sel" id="mDev" data-tip="The real output the master plays on."></div></div>
+  <div id="mbt"></div>
+  <div id="mz"></div>
+ </div>
+</div>
+<div id="video">
+ <div class="pan vid"><div class="rowh"><span class="ttl">GAME</span></div><div class="kv">SOURCE <div class="sel" id="vGame"></div></div><canvas id="cvG" width="628" height="352"></canvas></div>
+ <div class="pan vid"><div class="rowh"><span class="ttl">WEBCAM</span></div><div class="kv">SOURCE <div class="sel" id="vCam"></div></div><canvas id="cvC" width="628" height="352"></canvas></div>
+</div>
+</div>
+<div id="tip"></div><div id="menu"></div><div id="toast"></div>
+<div id="ov"><div id="dlg"></div></div>
+<input type="file" id="file" accept="audio/*" style="display:none">
+</div></div>
