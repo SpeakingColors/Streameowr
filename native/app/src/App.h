@@ -80,10 +80,10 @@ public:
     void openFx(Strip& s, bool on) { (s.isIn ? fxIn : fxOut) = on ? s.i : -1; if (on) { e.setScope(&s.host); e.info(s.name.toUpperCase(), "EFFECTS", Model::m("fxd")[Identifier(s.host.cur)]["n"].toString()); } else if (e.scopeHost == &s.host) { auto* o = fxStrip(! s.isIn); e.setScope(o ? &o->host : nullptr); } rebuild(); }
 
     // ---------- layout ----------
-    void rebuild() { if (fxIn >= e.nIn.load()) fxIn = -1; if (fxOut >= e.nOut.load()) fxOut = -1; clearAll(); auto& L = Layouts::get(); const bool mix = view == "mix"; const float fxW = (mix && (fxIn >= 0 || fxOut >= 0)) ? 326.0f : 0.0f, vW = set.video ? 458.0f : 0.0f; W = 1500 + fxW + vW; H = 1160;
+    void rebuild() { if (fxIn >= e.nIn.load()) fxIn = -1; if (fxOut >= e.nOut.load()) fxOut = -1; clearAll(); auto& L = Layouts::get(); const bool mix = view == "mix"; const float fxW = (mix && (fxIn >= 0 || fxOut >= 0)) ? 326.0f : 0.0f, vW = set.video ? 458.0f : 0.0f; W = 1500 + fxW + vW; H = L.t["win"].h;
         const auto rowIn = L.rect("sIn"), rowOut = L.rect("sOut");
         Ctx c; c.adjust = [=] (Node& n) { const String& id = n.id; if (id == "win" || id == "hdr" || id == "main") n.r.setWidth(n.r.getWidth() + fxW + vW); else if (id == "left" || id == "rowIn" || id == "rowOut" || id == "sIn" || id == "sOut") n.r.setWidth(n.r.getWidth() + fxW);
-            else if (n.is("r") && n.is("cheek")) n.r.translate(fxW + vW, 0); else if (n.r.getX() >= 1165 || (n.r.getX() > 1030 && n.r.getY() < 560 && n.r.getY() > 60 && n.r.getWidth() < 120)) { n.r.translate(fxW, 0); n.tr.translate(fxW, 0); } else if (n.is("rowh") && n.r.getY() < 900) n.r.setWidth(n.r.getWidth() + fxW); };
+            else if (n.is("r") && n.is("cheek")) n.r.translate(fxW + vW, 0); else if (n.r.getX() >= 1165 || (n.r.getX() > 1030 && n.r.getY() < Layouts::get().rect("sOut").getY() && n.r.getY() > 60 && n.r.getWidth() < 120)) { n.r.translate(fxW, 0); n.tr.translate(fxW, 0); } else if (n.is("rowh") && n.r.getY() < Layouts::get().rect("pads").getY() - 4) n.r.setWidth(n.r.getWidth() + fxW); };
         addTpl("win", c);
         if (mix) { for (int k = 0; k < 2; ++k) { const bool in = k == 0; const int n = in ? e.nIn.load() : e.nOut.load(), fx = in ? fxIn : fxOut; const auto row = in ? rowIn : rowOut; const float sw = jmin(128.0f, (row.getWidth() - 5.0f * (float) (n - 1)) / (float) n); float x = row.getX();
                 for (int i = 0; i < n; ++i) { auto& st = in ? e.ins[i] : e.outs[i]; Ctx sc; sc.from = in ? "in0" : "out0"; sc.to = st.sid; sc.strip = &st; sc.host = &st.host; sc.ox = x; sc.oy = row.getY(); sc.sx = sw / 128.0f; addTpl(in ? "strip_in" : "strip_out", sc); x += sw + 5;
@@ -101,7 +101,7 @@ public:
         if (! main && ! c.host) return false; if (n.is("cheek")) return true; if (id == "logo" || id == "brand" || id == "padDet") return true;
         auto B = [&] (std::function<void()> f, std::function<bool()> on = nullptr, std::function<String()> tx = nullptr) { auto* b = S.addW<WBtn>(n); b->click = std::move(f); b->isOn = std::move(on); b->text = std::move(tx); return b; };
         auto T = [&] (std::function<String()> f) { auto* t = S.addW<WText>(n); t->text = std::move(f); return t; };
-        if (view != "mix" && (id == "rowIn" || id == "rowOut" || ((n.r.getY() > 68 && n.r.getBottom() < 946) && n.r.getX() < 1165 && n.r.getX() > 38 && id != "left"))) return true;
+        if (view != "mix" && (id == "rowIn" || id == "rowOut" || ((n.r.getY() > 68 && n.r.getBottom() < Layouts::get().rect("pads").getY() - 2) && n.r.getX() < 1165 && n.r.getX() > 38 && id != "left"))) return true;
         if (id == "tMix") { B([this] { setView("mix"); }, [this] { return view == "mix"; }); return true; } if (id == "tRt") { B([this] { setView("rt"); }, [this] { return view != "mix"; }); return true; }
         if (id == "scP") { B([this] { e.sceneLoad(e.scI - 1); }); return true; } if (id == "scN") { B([this] { e.sceneLoad(e.scI + 1); }); return true; }
         if (id == "scName") { auto* t = S.addW<WText>(n); t->setInterceptsMouseClicks(true, false); t->text = [this] { return e.scenes[e.scI].name; }; t->click = [this, t] { PopupMenu m; for (int i = 0; i < e.scenes.size(); ++i) m.addItem(e.scenes[i].name + (e.scenes[i].fac ? String::fromUTF8("  \xc2\xb7  factory") : String()), true, i == e.scI, [this, i] { e.sceneLoad(i); }); menu(m, t); }; return true; }

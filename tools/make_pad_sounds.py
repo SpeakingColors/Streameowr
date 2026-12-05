@@ -5,7 +5,7 @@ import sys, glob, numpy as np, soundfile as sf
 from scipy.signal import butter, sosfiltfilt, hilbert, resample_poly
 SRC=sys.argv[1]; OUT='assets/pads'; SR=44100
 def load(key):
-    f=[x for x in glob.glob(SRC+'/*.wav') if key in x][0]; d,sr=sf.read(f,always_2d=True)
+    f=[x for x in glob.glob(SRC+'/*.*') if key in x and x[-4:] in ('.wav','.mp3')][0]; d,sr=sf.read(f,always_2d=True)
     if sr!=SR: d=resample_poly(d,SR,sr,axis=0)
     return d
 def hp(d,f=28): return sosfiltfilt(butter(2,f,btype='high',fs=SR,output='sos'),d,axis=0)
@@ -51,3 +51,5 @@ for k,nm in (('laser1','laser_1'),('laser2','laser_2'),('spacelaser','space_lase
     save(nm,norm(fades(trim(hp(load(k),40)),.001,.04)))
 save('wow',norm(fades(trim(hp(load('WOW'),40)),.002,.04)))
 save('boom',norm(fades(trim(hp(load('boomft'),18)),.001,.06)))
+save('sad_trombone',norm(fades(trim(hp(load('sadtrombone.wav'),40)),.002,.05)))
+save('sad_trombone_2',norm(fades(trim(hp(load('sadtrombone2'),40)),.002,.05)))

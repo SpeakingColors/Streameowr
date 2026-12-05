@@ -129,6 +129,7 @@ struct WHSl : WParam { Rectangle<float> thumb; WHSl(Surface& su, const Node& nd,
     void mouseDown(const MouseEvent& ev) override { if (learnClick()) return; begin(ev); }
     void mouseDrag(const MouseEvent& ev) override { if (! s.e.learn) drag(ev, true, n.r.getWidth()); }
     void paint(Graphics& g) override { const auto r = local(); const bool small = thumb.getWidth() < 10; const float ty = small ? 6.0f : 7.0f, thh = small ? 2.0f : 4.0f; g.setColour(Colours::black); g.fillRoundedRectangle(r.getX(), ty, r.getWidth(), thh, thh / 2); if (! small) { g.setColour(Colour(0xff3a3c44)); g.drawRoundedRectangle(r.getX(), ty, r.getWidth(), thh, 2, 1); }
+        if (small) { g.setFont(Fonts::font(8, 700, true)); const char* lcr[3] = { "L", "C", "R" }; for (int k = 0; k < 3; ++k) { const float lx = k == 0 ? 0.0f : k == 1 ? r.getWidth() / 2 - 4.5f : r.getWidth() - 9; g.setColour(s.tok("panel2")); g.fillRect(lx, 2.0f, 9.0f, 10.0f); g.setColour(s.tok("dim")); g.drawText(lcr[k], Rectangle<float>(lx, 2, 9, 10), Justification::centred, false); } }
         const float tw = thumb.getWidth(), thH = thumb.getHeight(), x = jlimit(0.0f, r.getWidth() - tw, p->norm() * r.getWidth() - tw / 2), y = 1; ColourGradient cg(small ? Colour(0xff484c58) : Colour(0xfff6f7fa), x, y, small ? Colour(0xff1b1d23) : Colour(0xff8b8e98), x + tw, y, false); g.setGradientFill(cg); g.fillRoundedRectangle(x, y, tw, thH, small ? 1.0f : 3.0f); g.setColour(small ? Colours::white : Colour(0xff22242a)); g.fillRect(x + tw * .42f, y + 1, tw * .16f, thH - 2); if (small) { g.setColour(Colours::black); g.drawRoundedRectangle(x, y, tw, thH, 1, 1); } } };
 
 struct WBtn : Wg { std::function<void()> click; std::function<bool()> isOn, isCur; std::function<String()> text; bool lastOn = false, lastCur = false; String lastT; bool down = false; std::function<void(const MouseEvent&)> rclick;
@@ -159,7 +160,7 @@ inline void Surface::addTpl(const String& name, const Ctx& c) { auto& L = Layout
         Param* p = n.pid.isNotEmpty() ? e.P(n.pid) : nullptr;
         if (n.is("kn") && p) { addW<WKnob>(n, p); lastParam = p; ++i; continue; }
         if (n.is("fd") && p) { Rectangle<float> cap(n.r.getX() + 7, n.r.getY(), 22, 30); if (i + 1 < nodes.size() && nodes[i + 1].tag == "b") { const auto& b = nodes[i + 1].r; cap = { n.r.getX() + (b.getX() - nodes[i].r.getX()), n.r.getY(), b.getWidth(), b.getHeight() }; ++i; } addW<WFader>(n, p, cap); lastParam = p; continue; }
-        if (n.is("hsl") && p) { Rectangle<float> t(0, 0, 12, 16); if (i + 1 < nodes.size() && nodes[i + 1].tag == "b") { t = nodes[i + 1].r; ++i; } addW<WHSl>(n, p, t); lastParam = p; continue; }
+        if (n.is("hsl") && p) { Rectangle<float> t(0, 0, 12, 16); if (i + 1 < nodes.size() && nodes[i + 1].tag == "b") { t = nodes[i + 1].r; ++i; } while (i + 1 < nodes.size() && (nodes[i + 1].is("pl") || (nodes[i + 1].tag == "span" && nodes[i + 1].text.length() == 1 && String("LCR").contains(nodes[i + 1].text)))) ++i; addW<WHSl>(n, p, t); lastParam = p; continue; }
         if (claim(n, c)) continue;
         if ((n.is("sb") || n.is("hb")) && p) { addW<WBtn>(n, p); continue; }
         if (n.tag == "canvas" || n.tag == "input") continue;
