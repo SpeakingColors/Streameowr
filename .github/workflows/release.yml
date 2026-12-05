@@ -119,27 +119,27 @@ jobs:
       - name: Assemble
         run: |
           tag="$GITHUB_REF_NAME"; if [ "$GITHUB_REF_TYPE" != "tag" ]; then tag="${TAGIN:-dev}"; fi
-          ver="${tag#v}"; d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux" assets
-          cp parts/windows/*.exe "$d/windows/"; cp parts/windows/*.exe assets/
-          if ls parts/macos/*.pkg >/dev/null 2>&1; then cp parts/macos/*.pkg "$d/macos/"; cp parts/macos/*.pkg assets/; fi
-          cp parts/linux/* "$d/linux/"; cp parts/linux/* assets/
-          cp parts/manual/*.pdf "$d/"; cp parts/manual/*.pdf assets/; cp LICENSE packaging/INSTALL.txt "$d/"
+          ver="${tag#v}"; d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux" rel
+          cp parts/windows/*.exe "$d/windows/"; cp parts/windows/*.exe rel/
+          if ls parts/macos/*.pkg >/dev/null 2>&1; then cp parts/macos/*.pkg "$d/macos/"; cp parts/macos/*.pkg rel/; fi
+          cp parts/linux/* "$d/linux/"; cp parts/linux/* rel/
+          cp parts/manual/*.pdf "$d/"; cp parts/manual/*.pdf rel/; cp LICENSE packaging/INSTALL.txt "$d/"
           (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
-          zip -r "assets/$d.zip" "$d"
+          zip -r "rel/$d.zip" "$d"
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
           python3 - "$ver" "$base" <<'PY'
           import sys, json, hashlib, os
           ver, base = sys.argv[1], sys.argv[2]
           def ent(fn):
-              p = 'assets/' + fn
+              p = "rel/" + fn
               return {'url': base + '/' + fn, 'sha256': hashlib.sha256(open(p, 'rb').read()).hexdigest()} if os.path.exists(p) else None
           files = {k: v for k, v in {'windows': ent('Streameowr-Setup.exe'), 'macos': ent('Streameowr-macOS.pkg'), 'linux': ent('Streameowr-linux.tar.gz')}.items() if v}
-          json.dump({'version': ver, 'notes': open('release/NOTES.md').read()[:1500], 'files': files}, open('assets/latest.json', 'w'), indent=1)
+          json.dump({'version': ver, 'notes': open('release/NOTES.md').read()[:1500], 'files': files}, open("rel/latest.json", 'w'), indent=1)
           PY
-          cat assets/latest.json; ls -l assets
+          cat rel/latest.json; ls -l rel
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
-        with: { name: release-files, path: "assets/*" }
+        with: { name: release-files, path: "rel/*" }
       - name: Publish release
         if: github.ref_type == 'tag' || inputs.tag != ''
         env:
@@ -148,8 +148,8 @@ jobs:
           set +e
           (
           set -e
-          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" assets/* --clobber
-          else gh release create "$TAG" assets/* --target "$GITHUB_SHA" --title "Streameowr $TAG (first test build)" --notes-file release/NOTES.md; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" rel/* --clobber
+          else gh release create "$TAG" rel/* --target "$GITHUB_SHA" --title "Streameowr $TAG (first test build)" --notes-file release/NOTES.md; fi
           gh release edit "$TAG" --notes-file release/NOTES.md
           ) 2>&1 | tee pub.log; code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then tail -n 6 pub.log | while IFS= read -r l; do echo "::error::${l:0:300}"; done; exit "$code"; fi
