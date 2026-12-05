@@ -17,7 +17,7 @@ A streamer's mixer, sound pad board and picture desk in one window. Part of the 
 
 ## Status
 
-Version 0.2 is the interface with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The native app for Windows, macOS and Linux is being built from this exact interface. See [ROADMAP.md](ROADMAP.md).
+Version 0.4 is the interface with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The native app for Windows, macOS and Linux is being built from this exact interface. See [ROADMAP.md](ROADMAP.md).
 
 Build the page: `python3 ui/build.py path/to/cat-ui/assets/wood/cat-wood.css`
 
