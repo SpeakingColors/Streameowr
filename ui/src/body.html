@@ -26,10 +26,10 @@
   <div class="pan rtp"><div class="rowh"><span class="ttl">INPUTS · WHAT COMES IN, AND WHERE IT GOES</span></div><div class="rtg" id="rtIn"></div></div>
   <div class="pan rtp"><div class="rowh"><span class="ttl">OUTPUTS · WHERE EACH MIX IS SENT</span></div><div class="rtg" id="rtOut"></div></div>
  </div>
- <div class="pan" id="pads"><div class="rowh"><span class="ttl">SOUND PADS</span><small>drop a sound on a pad · click again and again to restart it · right click or ⋯ to edit</small><div class="hb" id="padStop" style="margin-left:auto;padding:1px 10px;font-size:10.5px" data-tip="Stops every pad at once. Space bar does the same.">■ STOP ALL</div></div><div id="padg"></div></div>
+ <div class="pan" id="pads"><div class="rowh"><span class="ttl">SOUND PADS</span><small>drop a sound on a pad · click again and again to restart it · right click or ⋯ to edit</small><div class="hb" id="padDet" style="margin-left:auto;padding:1px 10px;font-size:10.5px">⧉ DETACH</div><div class="hb" id="padStop" style="padding:1px 10px;font-size:10.5px" data-tip="Stops every pad at once. Space bar does the same.">■ STOP ALL</div></div><div id="padg"></div></div>
 </div>
 <div id="right">
- <div id="info" data-tip="Shows what you touch: name, value and channel. Shows the clock when idle."><canvas id="icv"></canvas></div>
+ <div id="info" data-tip="Shows what you touch. Click it to choose what it shows when idle: clock, scene, scope, your own text, or a picture or GIF. You can also drop a picture on it."><canvas id="icv"></canvas></div>
  <div id="btns">
   <div class="hb" id="bMidi" data-tip="MIDI learn: press this, click any knob, fader, button or pad, then move a control on your MIDI device. Done.">MIDI</div>
   <div class="hb" id="bVid" data-tip="Opens the video side: game picture and webcam picture.">VIDEO</div>
@@ -64,5 +64,5 @@
 </div>
 <div id="tip"></div><div id="menu"></div><div id="toast"></div>
 <div id="ov"><div id="dlg"></div></div>
-<input type="file" id="file" accept="audio/*" style="display:none">
+<input type="file" id="file" accept="audio/*" style="display:none"><input type="file" id="dfile" accept="image/*" style="display:none"><input type="file" id="sfile" accept=".streameowr,.json,.txt" style="display:none">
 </div></div>

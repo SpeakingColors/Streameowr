@@ -1,0 +1,23 @@
+name: Core tests
+on:
+  push:
+    paths: ['native/**', '.github/workflows/core-tests.yml']
+  workflow_dispatch:
+concurrency: {group: core-${{ github.ref }}, cancel-in-progress: true}
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh native/tests/run.sh
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cl /std:c++17 /EHsc /W4 /WX native\tests\test_core.cpp /Fe:core_tests.exe && core_tests.exe
+        shell: cmd
