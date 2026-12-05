@@ -5,9 +5,9 @@ const h=(t,c,html,par)=>{const e=document.createElement(t);if(c)e.className=c;if
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, db2lin=d=>Math.pow(10,d/20), lin2db=l=>l>1e-6?20*Math.log10(l):-120;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MAXCH=12, VER='0.1.0';
-const SET={theme:'navy',tips:true,midi:{},dock:'right'};
-try{Object.assign(SET,JSON.parse(localStorage.getItem('streameowr.settings2')||'{}'));}catch(e){}
-const saveSet=()=>{try{localStorage.setItem('streameowr.settings2',JSON.stringify(SET));}catch(e){}};
+const SET={theme:'purr',tips:true,midi:{},dock:'right'};
+try{Object.assign(SET,JSON.parse(localStorage.getItem('streameowr.settings3')||'{}'));}catch(e){}
+const saveSet=()=>{try{localStorage.setItem('streameowr.settings3',JSON.stringify(SET));}catch(e){}};
 let zoom=1,view='mix',learn=false,learnTgt=null,nIn=8,nOut=8,videoOn=false,progOn=true;
 
 /* ---------- info display, history, toast ---------- */
@@ -499,7 +499,7 @@ function scenesDlg(){const d=dlg(`<h2>SCENES</h2><div class="lst">${SC.map((s,i)
 $('#bScn').onclick=scenesDlg;
 
 /* ---------- settings, guide, about ---------- */
-const THEMES=[['navy','Neon Navy'],['soda','Purple Soda Pop'],['paw','Pawphet Dark'],['purr','PurrOne (dark, white text)']];
+const THEMES=[['purr','PurrOne'],['navy','Neon Navy'],['soda','Purple Soda Pop'],['paw','Pawphet Dark'],['retro','Retro'],['light','Light']];
 function setTheme(t){SET.theme=t;WIN.dataset.theme=t;saveSet();}
 $('#bSet').onclick=function settings(){const maps=Object.keys(SET.midi);const d=dlg(`<h2>SETTINGS</h2>
   <div class="kv">COLOURS <div class="sel" id="st"></div></div><div class="kv">INFO BUBBLES <div class="sel" id="sb"></div></div>
