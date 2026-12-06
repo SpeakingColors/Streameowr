@@ -91,6 +91,7 @@ public:
     // touched control, for the display
     Param* touched = nullptr; double touchT = 0; String infoA, infoB, infoC; StringArray history;
     // MIDI
+    std::function<void(Pad&)> onPadFx;
     bool learn = false; Param* learnTgt = nullptr; std::map<int, String> midiMap; String midiName; std::function<void()> onChange, onLearned; OwnedArray<MidiInput> midiIns;
     // scenes
     struct Scene { String name; bool fac = false; var d; File f; }; Array<Scene> scenes; int scI = 0;
@@ -271,6 +272,7 @@ public:
     void padClear(Pad& pd) { padClearSound(pd); pd.name = {}; pd.vfx = "none"; pd.mode = "oneshot"; pd.cut = true; pd.choke = false; if (pd.run) { actStop(pd); actFinish(pd); } pd.act = emptyAct(); pd.snd = true; applyStack(pd.host, vobj()); for (auto* p : { pd.gain, pd.semi }) p->set(p->def); }
     void padDown(Pad& pd, float vel = 1.0f) {
         if (pd.name.isEmpty() && ! pd.smp && ! hasAct(pd)) { info("PAD " + String(pd.i + 1), "EMPTY", "drop a sound here, or right click"); return; }
+        if (pd.vfx != "none" && onPadFx) onPadFx(pd);
         if (hasAct(pd)) { if (pd.actOn) actStop(pd); else actStart(pd); }
         if (pd.mode == "loop" && pd.looping) { padStop(pd, 0.01f); return; }
         pd.t0 = Time::getMillisecondCounterHiRes(); info("PAD " + String(pd.i + 1) + String::fromUTF8(" \xc2\xb7 ") + Model::m("keys")[pd.i].toString(), pd.name.toUpperCase(), hasAct(pd) ? String(pd.actOn ? "ACTION ON" : "ACTION OFF") : Model::m("modes")[Identifier(pd.mode)].toString());

@@ -35,3 +35,7 @@ Not done: test on real Windows and macOS hardware; screen, window and game captu
 ## 0.7: picture desk
 Done: capture, second picture, text, recording with separate sound tracks, streaming, all through ffmpeg; signed updates; Linux virtual outputs.
 Not done: virtual camera (Windows 11 has MFCreateVirtualCamera, needs a small media source component; macOS needs an Apple developer account); pad visual effects; more than two pictures; the page's video side still shows the older controls; own virtual audio driver for Windows and macOS (needs driver signing through Microsoft or Apple).
+
+## 0.8
+Done: Windows 11 virtual camera (native/vcam, based on VCamSample by Simon Mourier, MIT; frames through %ProgramData%\\Studio 87\\Streameowr\\camera.bin), pad visual effects through a named pipe into ffmpeg, third picture, cable helper, page video side matched.
+Checked and not possible for now: bundling VB-CABLE (its page gives no redistribution terms; needs VB-Audio's agreement), the open source Virtual Audio Driver (its page says it is in beta and needs Windows test signing unless production signed).

@@ -1,6 +1,7 @@
 STREAMEOWR, by Studio 87. Free and open source (AGPL-3.0-or-later). Collects nothing.
 
 WINDOWS
+  The installer also adds the Streameowr virtual camera (Windows 11) and ffmpeg for pictures, recording and streaming.
   Run windows\Streameowr-Setup.exe. It installs to Program Files\Studio 87\Streameowr and adds a Start menu
   group Studio 87\Streameowr with the app, the manual and the uninstaller.
   Windows may show "Windows protected your PC" because the installer is not signed yet: click More info, then Run anyway.

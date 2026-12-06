@@ -72,7 +72,7 @@ async def main():
             await pg.evaluate("k=>{INS[0].cur=k;fxBuild(INS[0]);}",k);T['fx_'+k]=await pg.evaluate("__tpl(INS[0].fxEl)")
         await pg.evaluate("openFx(INS[0],false)")
         await pg.click('#bVid');await pg.wait_for_timeout(300)
-        G['video']=await pg.evaluate("__rect($('#video'))");G['Wvid']=await pg.evaluate("W");T['video']=await pg.evaluate("__tpl($('#video'),'canvas~*')")
+        G['video']=await pg.evaluate("__rect($('#video'))");G['Wvid']=await pg.evaluate("W");T['video']=await pg.evaluate("__tpl($('#video'),'.vctl *,.flr,.flt')")
         await pg.click('#bVid');await pg.wait_for_timeout(200)
         await pg.click('#tRt');await pg.wait_for_timeout(300);G['rt']=await pg.evaluate("__rect($('#rt'))");T['rt']=await pg.evaluate("__tpl($('#rt'))");await pg.click('#tMix');await pg.wait_for_timeout(200)
         M['tpl']=T;M['geo']=G

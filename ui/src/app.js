@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), WIN=$('#win'), STAGE=$('#stage');
 const h=(t,c,html,par)=>{const e=document.createElement(t);if(c)e.className=c;if(html!=null)e.innerHTML=html;if(par)par.appendChild(e);return e;};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, db2lin=d=>Math.pow(10,d/20), lin2db=l=>l>1e-6?20*Math.log10(l):-120;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const MAXCH=12, VER='0.6.1';
+const MAXCH=12, VER='0.8.0';
 const SET={theme:'purr',mode:'dark',tips:true,midi:{},dock:'right',disp:'clock',dtext:'',upd:1};
 try{Object.assign(SET,JSON.parse(localStorage.getItem('streameowr.settings3')||'{}'));}catch(e){}
 if(SET.theme==='light'){SET.theme='purr';SET.mode='light';}
@@ -529,7 +529,7 @@ function buildMaster(){const b=$('#mbt');const mk=(p,t,c,tip)=>{const e=h('div',
 
 /* ---------- video side: sources, program picture, visual effects ---------- */
 const VSRC=['Capture card (Xbox)','Game window','Whole screen','Webcam','Phone camera','Second camera','OBS / Streamlabs virtual camera','Off'];
-const VT=[{name:'GAME',src:0,kind:'game'},{name:'WEBCAM',src:3,kind:'cam'}];
+const VT=[{name:'MAIN PICTURE',src:0,kind:'game'},{name:'SECOND PICTURE',src:3,kind:'cam'}];
 const PROG={pip:{x:.68,y:.62,w:.29},text:'',tx:.5,ty:.9,fx:[]};
 function fireVfx(kind,pd){const t=performance.now();if(kind==='confetti')for(let i=0;i<70;i++)PROG.fx.push({k:'c',t,x:Math.random(),y:-.05,vx:(Math.random()-.5)*.3,vy:.3+Math.random()*.5,c:PCOL[i%8],r:Math.random()*6});
   else if(kind==='hearts')for(let i=0;i<16;i++)PROG.fx.push({k:'h',t,x:.1+Math.random()*.8,y:1.05,vx:(Math.random()-.5)*.1,vy:-.25-Math.random()*.3,c:'#FF1383'});
@@ -548,13 +548,15 @@ function drawProg(g,w,hh,t){let sx=0,sy=0;const live=PROG.fx.filter(f=>t-f.t<(f.
    else if(f.k==='text'){const sc=1+Math.max(0,.25-a)*2;g.save();g.translate(w/2,hh/2);g.scale(sc,sc);g.globalAlpha=clamp(1.4-a,0,1);g.font='900 72px "Barlow Condensed", sans-serif';g.textAlign='center';g.lineWidth=10;g.strokeStyle='#000';g.strokeText(f.txt.toUpperCase(),0,24);g.fillStyle=f.c;g.fillText(f.txt.toUpperCase(),0,24);g.restore();g.textAlign='left';g.globalAlpha=1;}}}
 function buildVideo(){const V=$('#video');V.innerHTML='';{const vb=h('div','vbar','<span class="ttl">VIDEO</span>',V);const fb=h('div','hb','⛶ FULL SCREEN',vb);fb.dataset.tip='Shows the video side on the whole screen. Press Esc to come back.';fb.onclick=()=>goFull(V);const db=h('div','hb','⧉ DETACH',vb);db.id='vidDet';db.onclick=()=>FL.video?dock('video'):detach('video');floatDrag('video',vb);}const tiles=[];if(progOn)tiles.push({prog:1});VT.forEach(v=>tiles.push(v));
   tiles.forEach(v=>{const p=h('div','pan vid',null,V),hd=h('div','rowh',null,p);if(v.prog){h('span','ttl','PROGRAM · WHAT VIEWERS SEE',hd);const tb=h('div','hb','TEXT',hd);tb.style.cssText='margin-left:auto;padding:1px 8px;font-size:10px';tb.dataset.tip='Write something on screen. Drag the text and the webcam box on the picture to move them.';tb.onclick=()=>askText('On-screen text (empty to remove)',PROG.text,t=>{PROG.text=t;});}
-    else{h('span','ttl',v.name,hd);const i=VT.indexOf(v);const mv=(t,d,tip)=>{const b=h('div','hb',t,hd);b.style.cssText='padding:1px 7px;font-size:10px'+(d<0?';margin-left:auto':'');b.dataset.tip=tip;b.onclick=()=>{if(d===9){VT.splice(i,1);}else{const j=i+d;if(j<0||j>=VT.length)return;[VT[i],VT[j]]=[VT[j],VT[i]];}buildVideo();};};mv('▲',-1,'Move up. The top source is the big picture, the next one is the small box.');mv('▼',1,'Move down.');if(VT.length>1)mv('✕',9,'Remove this source.');
+    else{h('span','ttl',v.name,hd);const i=VT.indexOf(v);const mv=(t,d,tip)=>{const b=h('div','hb',t,hd);b.style.cssText='padding:1px 7px;font-size:10px'+(d<0?';margin-left:auto':'');b.dataset.tip=tip;b.onclick=()=>{if(d===9){VT.splice(i,1);}else{const j=i+d;if(j<0||j>=VT.length)return;[VT[i],VT[j]]=[VT[j],VT[i]];}buildVideo();};};if(VT.length>2&&i>=2)mv('✕',9,'Remove this picture.');
       const kv=h('div','kv','SOURCE ',p),s=h('div','sel',null,kv);s.style.width='230px';selBox(s,()=>VSRC,()=>v.src,x=>{v.src=x;});}
-    const c=h('canvas',null,null,p);c.width=640;c.height=360;v.cv=c;v.g=c.getContext('2d');if(v.prog){PROG.cv=c;PROG.g=v.g;progDrag(c);}});
-  const bar=h('div',null,null,V);bar.style.cssText='display:flex;gap:6px;flex:none';const mk=(t,tip,fn,on)=>{const b=h('div','hb'+(on?' on':''),t,bar);b.style.flex='1';b.dataset.tip=tip;b.onclick=fn;};
-  mk('+ SOURCE','Add a camera, a phone, a window or a screen.',()=>{if(VT.length>=4){toast('Four sources is the most that fits');return;}VT.push({name:'SOURCE '+(VT.length+1),src:5});buildVideo();});
-  mk('PROGRAM','Shows or hides the finished picture: game with the webcam box, text and visual effects.',()=>{progOn=!progOn;buildVideo();},progOn);
-  mk(SET.dock==='right'?'◄ DOCK LEFT':'DOCK RIGHT ►','Moves the video side to the other side of the mixer.',()=>{SET.dock=SET.dock==='right'?'left':'right';saveSet();buildVideo();layout();});floatUI('video');}
+    const c=h('canvas',null,null,p);c.width=640;c.height=360;v.cv=c;v.g=c.getContext('2d');if(v.prog){PROG.cv=c;PROG.g=v.g;progDrag(c);}
+    if(!v.prog&&VT.indexOf(v)===1){const vc=h('div','vctl',null,p),app='Recording, streaming and the camera output work in the installed app',row=(lb)=>{const r=h('div','vr',null,vc);if(lb)h('span',null,lb,r);return r;},B=(r,t,tip,fn,on)=>{const b=h('div','hb'+(on&&on()?' on':''),t,r);b.dataset.tip=tip;b.onclick=()=>{fn();buildVideo();};return b;};
+      const cr=row('CORNER'),P=PROG.pip,cs=[['TOP LEFT',.03,.05],['TOP RIGHT',.97,.05],['LOW LEFT',.03,.95],['LOW RIGHT',.97,.95]];cs.forEach(q=>B(cr,q[0],'Where the second picture sits.',()=>{P.x=q[1]<.5?q[1]:q[1]-P.w;const ph=P.w*16/9;P.y=q[2]<.5?q[2]:q[2]-ph;},()=>Math.abs((q[1]<.5?q[1]:q[1]-P.w)-P.x)<.01&&Math.abs((q[2]<.5?q[2]:q[2]-P.w*16/9)-P.y)<.01));
+      const sr=row('SIZE');[['SMALL',.2],['MEDIUM',.29],['LARGE',.42]].forEach(q=>B(sr,q[0],'How big the second picture is.',()=>{const r=P.x+P.w>.9,bt=P.y+P.w*16/9>.9;const ow=P.w;P.w=q[1];if(r)P.x+=ow-P.w;if(bt)P.y+=(ow-P.w)*16/9;},()=>Math.abs(P.w-q[1])<.01));
+      const r3=row();B(r3,'TEXT ON SCREEN...','Writes a line of text on the picture.',()=>askText('Text shown on the picture (empty for none)',PROG.text,t=>{PROG.text=t;buildVideo();}),()=>!!PROG.text);B(r3,'SOUND TRACKS...','Which output mixes are recorded, each on its own sound track. The first one is also the sound of the stream.',()=>toast(app));B(r3,'CAMERA OUT','Virtual camera: other apps can pick a camera named Streameowr and get the program picture. Windows 11 only for now.',()=>toast(app));
+      const r4=row();B(r4,'● RECORD','Records the program picture with the chosen sound tracks to your Videos folder, in a folder named Streameowr.',()=>toast(app));B(r4,'GO LIVE','Streams the program picture and the first sound track to the address in STREAM SETUP.',()=>toast(app));B(r4,'STREAM SETUP...','Your stream address and key. It is kept only in the settings file on your computer.',()=>toast(app));}});
+  floatUI('video');}
 function progDrag(c){let d=null;c.style.touchAction='none';c.style.cursor='move';c.addEventListener('pointerdown',e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,p=PROG.pip,ph=p.w*16/9*9/16;
    if(PROG.text&&Math.abs(y-PROG.ty)<.09&&Math.abs(x-PROG.tx)<.3)d={k:'t',ox:x-PROG.tx,oy:y-PROG.ty};else if(x>p.x&&x<p.x+p.w&&y>p.y&&y<p.y+ph)d={k:'p',ox:x-p.x,oy:y-p.y};if(d)c.setPointerCapture(e.pointerId);});
   c.addEventListener('pointermove',e=>{if(!d)return;const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(d.k==='t'){PROG.tx=clamp(x-d.ox,.1,.9);PROG.ty=clamp(y-d.oy,.1,.97);}else{PROG.pip.x=clamp(x-d.ox,0,1-PROG.pip.w);PROG.pip.y=clamp(y-d.oy,0,1-PROG.pip.w);}});

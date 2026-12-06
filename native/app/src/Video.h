@@ -2,6 +2,7 @@
 #pragma once
 #include "Engine.h"
 #if ! JUCE_WINDOWS
+ #include <sys/stat.h>
  #include <unistd.h>
  #include <signal.h>
  #include <fcntl.h>
@@ -10,7 +11,7 @@
 namespace smw {
 #if JUCE_WINDOWS
 // implemented in ProcWin.cpp, the only file that includes windows.h
-void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
+void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); void* smwPipeCreate(const juce::String& name); bool smwPipeConnect(void* h); void smwPipeUnblock(const juce::String& name); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
 #endif
 // A child process with its input and output as pipes, and its messages written to a log file.
 struct Proc {
@@ -55,7 +56,44 @@ struct VirtOuts { struct One : Thread { Engine& e; int strip, tap; Proc p; Strin
 class Video : private Thread {
 public:
     struct Src { String label, kind, arg; };   // kind: none, screen, window, cam
-    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }; int corner = 3, pipSize = 1; String text, streamUrl, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
+    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }, thirdSrc { "No third picture", "none", {} }; int corner = 3, pipSize = 1; String text, streamUrl, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
+    // visual effects fired by pads: drawn by the app into a small see-through picture that ffmpeg lays over the program picture
+    struct Fx { String kind, text; Colour col; double t0; }; std::vector<Fx> fx; bool fxDirty = true; Random rnd;
+    // the effect picture goes to ffmpeg as a steady 15 pictures a second through a named pipe
+    static constexpr int FXW = 640, FXH = 360;
+    struct FxPipe : Thread { std::vector<uint8> frame = std::vector<uint8>((size_t) (FXW * FXH * 4), (uint8) 0); CriticalSection cs; String path;
+        FxPipe() : Thread("picture effects") {
+           #if JUCE_WINDOWS
+            path = "\\\\.\\pipe\\streameowr_fx";
+           #else
+            path = Engine::dataDir().getChildFile("picture-fx.pipe").getFullPathName();
+           #endif
+        }
+        void run() override { std::vector<uint8> local(frame.size());
+           #if JUCE_WINDOWS
+            void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; }
+            while (! threadShouldExit()) { { const ScopedLock sl(cs); local = frame; } if (! smwWrite(h, local.data(), local.size())) break; wait(40); } smwClose(h);
+           #else
+            ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) return; ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+            while (! threadShouldExit()) { { const ScopedLock sl(cs); local = frame; } size_t off = 0; bool ok = true; while (off < local.size()) { const ssize_t w = ::write(fd, local.data() + off, local.size() - off); if (w <= 0) { ok = false; break; } off += (size_t) w; } if (! ok) break; wait(40); } ::close(fd); ::unlink(path.toRawUTF8());
+           #endif
+        }
+        void stopNow() { signalThreadShouldExit();
+           #if JUCE_WINDOWS
+            smwPipeUnblock(path);
+           #endif
+            stopThread(1500); } } fxPipe;
+    void fire(const String& kind, const String& txt, Colour c) { fx.push_back({ kind, txt, c, Time::getMillisecondCounterHiRes() }); }
+    void writeFx(const Image& im) { Image::BitmapData bd(im, Image::BitmapData::readOnly); const ScopedLock sl(fxPipe.cs); uint8* d = fxPipe.frame.data(); for (int y = 0; y < FXH; ++y) for (int x = 0; x < FXW; ++x) { const Colour c = bd.getPixelColour(x, y); *d++ = c.getRed(); *d++ = c.getGreen(); *d++ = c.getBlue(); *d++ = c.getAlpha(); } }
+    void fxTick() { const double now = Time::getMillisecondCounterHiRes(); for (size_t i = 0; i < fx.size();) { const double life = (fx[i].kind == "confetti" || fx[i].kind == "hearts") ? 2600 : fx[i].kind == "text" ? 1400 : 500; if (now - fx[i].t0 > life) fx.erase(fx.begin() + (long) i); else ++i; }
+        if (fx.empty() && ! fxDirty) return; const int W = FXW, H = FXH; Image im(Image::ARGB, W, H, true); { Graphics g(im);
+            for (auto& f : fx) { const float a = (float) ((now - f.t0) / 1000.0); Random r((int64) f.t0);
+                if (f.kind == "confetti") for (int i = 0; i < 70; ++i) { const float x = r.nextFloat(), vx = (r.nextFloat() - .5f) * .3f, vy = .3f + r.nextFloat() * .5f, rot = r.nextFloat() * 6; g.setColour(Colour::fromHSV(r.nextFloat(), .8f, 1.0f, 1.0f)); g.fillRect(Rectangle<float>(-5, -3, 10, 6).transformedBy(AffineTransform::rotation(rot + a * 5).translated((x + vx * a) * W, (-.05f + vy * a + .25f * a * a) * H))); }
+                else if (f.kind == "hearts") for (int i = 0; i < 16; ++i) { const float x = .1f + r.nextFloat() * .8f, vx = (r.nextFloat() - .5f) * .1f, vy = -.25f - r.nextFloat() * .3f, cx = (x + vx * a + std::sin(a * 4) * .02f) * W, cy = (1.05f + vy * a) * H; Path p; p.startNewSubPath(0, 8); p.cubicTo(-22, -10, -8, -22, 0, -8); p.cubicTo(8, -22, 22, -10, 0, 8); g.setColour(Colour(0xffFF1383).withAlpha(jlimit(0.0f, 1.0f, 1.6f - a * .7f))); g.fillPath(p, AffineTransform::translation(cx, cy)); }
+                else if (f.kind == "flash") { g.setColour(Colours::white.withAlpha(jlimit(0.0f, 1.0f, .85f - a * 1.8f))); g.fillAll(); }
+                else if (f.kind == "shake") { const float k = jlimit(0.0f, 1.0f, 1 - a * 2); g.setColour(f.col.withAlpha(k)); g.drawRect(Rectangle<float>(0, 0, (float) W, (float) H).reduced(4 + 10 * std::abs(std::sin(a * 40))), 14 * k); }
+                else if (f.kind == "text") { const float sc = 1 + jmax(0.0f, .25f - a) * 2, al = jlimit(0.0f, 1.0f, 1.4f - a); Font ft(FontOptions().withTypeface(Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedBlack_ttf, (size_t) BinaryData::BarlowCondensedBlack_ttfSize)).withPointHeight(64 * sc)); g.setFont(ft); g.setColour(Colours::black.withAlpha(al)); for (int dx = -3; dx <= 3; dx += 3) for (int dy = -3; dy <= 3; dy += 3) g.drawText(f.text.toUpperCase(), Rectangle<int>(dx, dy, W, H), Justification::centred, false); g.setColour(f.col.withAlpha(al)); g.drawText(f.text.toUpperCase(), Rectangle<int>(0, 0, W, H), Justification::centred, false); } } }
+        writeFx(im); fxDirty = ! fx.empty(); }
     CriticalSection lock; Image frame; std::atomic<int> frames { 0 }; static constexpr int PW = 480, PH = 270;
     struct Feeder : Thread { Video& v; Feeder(Video& vv) : Thread("video sound"), v(vv) {} void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0]; while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(4); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! v.proc.write(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) wait(50); } } } feeder { *this };
     Video(Engine& en) : Thread("video preview"), e(en) { findFfmpeg(); }
@@ -97,7 +135,9 @@ public:
         String fc; int idx = vi; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); } else addInput(a, mainSrc);
         fc << "[" << idx << ":v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg]"; String cur = "bg"; ++idx;
         if (pipSrc.kind != "none") { addInput(a, pipSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (corner == 0 || corner == 2) ? "24" : "W-w-24", y = corner < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip];[" << cur << "][pip]overlay=" << x << ":" << y << "[v1]"; cur = "v1"; ++idx; }
+        if (thirdSrc.kind != "none") { addInput(a, thirdSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; ++idx; }
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
+        a.addArray({ "-thread_queue_size", "64", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
         const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (vcam) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
         if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && streaming && recFile != File() ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");
         a.addArray({ "-filter_complex", fc });
@@ -109,7 +149,7 @@ public:
         if (cam) { smwCamStop(cam); cam = nullptr; }
        #endif
     }
-    void stopAll() { wanted = false; signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopThread(3000); feeder.stopThread(2000); status = "off"; }
+    void stopAll() { wanted = false; fxPipe.stopNow(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopThread(3000); feeder.stopThread(2000); status = "off"; }
     // (re)starts ffmpeg with the current choices. Preview runs whenever the video side is open.
     String restart(bool preview) { const bool rec = recording, str = streaming; stopAll(); recording = rec; streaming = str; if (! preview && ! rec && ! str && ! vcam) { camOff(); return {}; }
        #if JUCE_WINDOWS
@@ -121,7 +161,8 @@ public:
         if (str && ! streamUrl.startsWith("rtmp")) { streaming = false; return "Set the stream address first (STREAM SETUP)"; }
         File rf; if (rec) { File dir = File::getSpecialLocation(File::userMoviesDirectory).getChildFile("Streameowr"); dir.createDirectory(); rf = dir.getChildFile("Streameowr " + Time::getCurrentTime().formatted("%Y-%m-%d %H.%M.%S") + ".mkv"); lastFile = rf.getFullPathName(); }
         if (rec || str) { auto& t = e.taps[0]; t.fifo.reset(); const int nt = jlimit(1, 4, tracks.size()); for (int i = 0; i < 4; ++i) t.outs[i] = i < tracks.size() ? tracks[i] : 0; t.n = nt; t.on = true; }
-        if (! proc.start(command(rf), logFile())) { recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
+        fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread();
+        if (! proc.start(command(rf), logFile())) { fxPipe.stopNow(); recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
         wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" : ""); if (rec || str) feeder.startThread(); startThread(); return {}; }
     void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; while (! threadShouldExit()) { const int r = proc.read(buf.data() + got, (int) jmin<size_t>(buf.size() - got, 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
            #if JUCE_WINDOWS

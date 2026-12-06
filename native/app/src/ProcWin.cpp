@@ -30,6 +30,9 @@ bool smwRunning(void* proc) { return WaitForSingleObject((HANDLE) proc, 0) == WA
 void smwClose(void* h) { CloseHandle((HANDLE) h); }
 void smwStopProc(void* proc) { if (WaitForSingleObject((HANDLE) proc, 1500) == WAIT_TIMEOUT) TerminateProcess((HANDLE) proc, 0); CloseHandle((HANDLE) proc); }
 static BOOL CALLBACK enumProc(HWND h, LPARAM lp) { if (! IsWindowVisible(h) || GetWindow(h, GW_OWNER) != nullptr) return TRUE; wchar_t t[256]; if (GetWindowTextW(h, t, 256) <= 0) return TRUE; const juce::String s(t); if (s != "Streameowr" && s != "Program Manager") ((juce::StringArray*) lp)->add(s); return TRUE; }
+void* smwPipeCreate(const juce::String& name) { HANDLE h = CreateNamedPipeW(name.toWideCharPointer(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 1 << 22, 0, 0, nullptr); return h == INVALID_HANDLE_VALUE ? nullptr : h; }
+bool smwPipeConnect(void* h) { return ConnectNamedPipe((HANDLE) h, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED; }
+void smwPipeUnblock(const juce::String& name) { HANDLE c = CreateFileW(name.toWideCharPointer(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); if (c != INVALID_HANDLE_VALUE) CloseHandle(c); }
 // ---- virtual camera: the app writes the program picture into a shared file; Windows shows it as a camera named Streameowr ----
 struct SmwCam { IMFVirtualCamera* cam = nullptr; HANDLE file = INVALID_HANDLE_VALUE; HANDLE map = nullptr; BYTE* view = nullptr; UINT w = 0, h = 0, seq = 0; };
 void smwCamStop(void* p) { auto* c = (SmwCam*) p; if (! c) return; if (c->cam) { c->cam->Remove(); c->cam->Shutdown(); c->cam->Release(); } if (c->view) UnmapViewOfFile(c->view); if (c->map) CloseHandle(c->map); if (c->file != INVALID_HANDLE_VALUE) CloseHandle(c->file); delete c; }

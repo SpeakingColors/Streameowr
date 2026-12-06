@@ -1,6 +1,6 @@
 # Streameowr manual
 
-Version 0.7.1. Studio 87, cat suite. Free and open source.
+Version 0.8. Studio 87, cat suite. Free and open source.
 
 ![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
@@ -104,6 +104,9 @@ Press VIDEO to open the picture side.
 - **SOUND TRACKS**: which output mixes go into the recording, each on its own track (up to four). The first one is also the sound of the stream.
 - **RECORD** saves to your Videos folder, in a folder named Streameowr.
 - **GO LIVE** streams to the address in STREAM SETUP.
+- **THIRD PICTURE** (in the main picture panel): one more camera or window, in the opposite corner.
+- **CAMERA OUT** (Windows 11): other apps such as Discord, Zoom or a browser can pick a camera named Streameowr and get the program picture.
+- **Visual effects**: right click a pad, Visual effect on the picture. Confetti, flash, frame jolt, hearts, or the pad's name in big letters, shown on the program picture when the pad is hit.
 - FULL SCREEN and DETACH show the program picture in its own window.
 
 **Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
@@ -117,11 +120,14 @@ Pictures are handled by ffmpeg. On Windows it is installed with the app. On macO
 - The row under MIDI / VIDEO / SCENES switches colour theme and dark or light.
 - Scenes store the whole desk. SAVE asks before overwriting. Scene files end in `.streameowr`.
 
-## 11. Not in this version yet
-- A virtual camera, so other apps can pick the program picture as a webcam.
-- Visual effects fired by pads, and more than two pictures at once.
-- The app's own virtual audio driver on Windows and macOS. Use VB-CABLE or BlackHole for Discord; recording and streaming need no cable.
-- On Linux, an output can be sent to "Streameowr virtual output", which other apps can record from.
+## 11. Sound to other apps (Discord, OBS, a DAW)
+- Recording and streaming from Streameowr need nothing extra.
+- For another app to hear a Streameowr mix as its microphone, Windows and macOS need a virtual cable. Settings has GET VB-CABLE (or BLACKHOLE on a Mac) and, once it is installed, SEND AN OUTPUT TO THE VIRTUAL CABLE: pick the mix, and it is connected. In the other app choose the cable as the microphone (for VB-CABLE: CABLE Output).
+- On Linux, send an output to "Streameowr virtual output"; other apps can record from it.
+
+## 11b. Not in this version yet
+- The virtual camera on macOS and Linux.
+- A virtual audio cable built into the app on Windows and macOS.
 
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.
