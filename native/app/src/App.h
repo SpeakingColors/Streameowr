@@ -1,12 +1,8 @@
 // Streameowr native window, part 2: the main view, pads, displays, routing, dialogs.
 #pragma once
 #include "Ui.h"
-#if JUCE_WINDOWS || JUCE_MAC
- #include <juce_video/juce_video.h>
- #define SMW_CAMERA 1
-#else
- #define SMW_CAMERA 0
-#endif
+#include "Video.h"
+#define SMW_CAMERA 0
 namespace smw {
 inline const char* kVersion = SMW_VERSION;
 struct MenuLook : LookAndFeel_V4 { Colour bg, line, text, hi, hiText;
@@ -68,11 +64,12 @@ public:
    #if SMW_CAMERA
     std::unique_ptr<CameraDevice> cam[2]; std::unique_ptr<Component> camView[2];
    #endif
-    String camName[2], updNote; Rectangle<float> camRect[2];
+    String camName[2], updNote; Rectangle<float> camRect[2]; Video video { e }; VirtOuts virt; int virtTick = 0;
+    void videoApply() { const String err = video.restart(set.video || vidWin != nullptr); if (err.isNotEmpty()) say(err); if (saveSettings) saveSettings(); }
     struct FloatWin : DocumentWindow { std::function<void()> onClose; FloatWin(const String& nm) : DocumentWindow(nm, Colours::black, DocumentWindow::allButtons) { setUsingNativeTitleBar(true); setResizable(true, true); } void closeButtonPressed() override { if (onClose) onClose(); } };
     struct PadsSurface : Surface { MainView& m; PadsSurface(MainView& mv) : Surface(mv.e, mv.set), m(mv) { for (int i = 0; i < NPAD; ++i) { Node n; n.r = { 0, 0, 10, 10 }; addW<WPad>(n, e.pads[i], mv); } setSize(1120, 190); }
         void paintUnder(Graphics& g) override { g.fillAll(tok("panel")); } void resized() override { bg.setBounds(getLocalBounds()); const float gw = ((float) getWidth() - 14 - 7 * 7) / 8, gh = ((float) getHeight() - 14 - 7) / 2; for (int i = 0; i < ws.size(); ++i) { ws[i]->n.r = { 7 + (float) (i % 8) * (gw + 7), 7 + (float) (i / 8) * (gh + 7), gw, gh }; ws[i]->place(); } } };
-    struct VideoSurface : Surface { MainView& m; VideoSurface(MainView& mv) : Surface(mv.e, mv.set), m(mv) { setSize(640, 760); } void paintUnder(Graphics& g) override { scopeBg(g, (float) getWidth(), (float) getHeight()); lab(g, "PICK THE SOURCES WITH THE VIDEO BUTTON IN THE MAIN WINDOW", 12, 18, Colour(0xff6CC9F5), 11); } void resized() override { bg.setBounds(getLocalBounds()); m.placeCams(); } };
+    struct VideoSurface : Surface { MainView& m; VideoSurface(MainView& mv) : Surface(mv.e, mv.set), m(mv) { setSize(640, 760); } void paint(Graphics& g) override { g.fillAll(Colours::black); const Image im = m.video.current(); if (im.isValid()) { g.setOpacity(1.0f); g.drawImage(im, getLocalBounds().toFloat(), RectanglePlacement::centred); } else { g.setColour(Colour(0xff6CC9F5)); g.setFont(Fonts::font(16, 800)); g.drawText("PICK THE PICTURES WITH THE VIDEO BUTTON IN THE MAIN WINDOW", getLocalBounds(), Justification::centred); } } void resized() override {} };
     std::unique_ptr<FloatWin> padWin, vidWin; PadsSurface* padSurf = nullptr; VideoSurface* vidSurf = nullptr;
     void placeCams() {
        #if SMW_CAMERA
@@ -80,7 +77,7 @@ public:
        #endif
     }
     void detachPads(bool on) { if (! on) { padSurf = nullptr; padWin.reset(); return; } if (padWin) { padWin->toFront(true); return; } padWin = std::make_unique<FloatWin>("Streameowr pads"); padSurf = new PadsSurface(*this); padWin->setContentOwned(padSurf, true); padWin->onClose = [this] { MessageManager::callAsync([this] { detachPads(false); }); }; padWin->centreWithSize(1120, 190); padWin->setVisible(true); }
-    void detachVideo(bool on) { if (! on) { vidSurf = nullptr; vidWin.reset(); rebuild(); return; } if (vidWin) { vidWin->toFront(true); return; } set.video = false; rebuild(); vidWin = std::make_unique<FloatWin>("Streameowr video"); vidSurf = new VideoSurface(*this); vidWin->setContentOwned(vidSurf, true); vidWin->onClose = [this] { MessageManager::callAsync([this] { detachVideo(false); }); }; vidWin->centreWithSize(640, 760); vidWin->setVisible(true); placeCams(); }
+    void detachVideo(bool on) { if (! on) { vidSurf = nullptr; vidWin.reset(); rebuild(); videoApply(); return; } if (vidWin) { vidWin->toFront(true); return; } set.video = false; rebuild(); vidWin = std::make_unique<FloatWin>("Streameowr video"); vidSurf = new VideoSurface(*this); vidWin->setContentOwned(vidSurf, true); vidWin->onClose = [this] { MessageManager::callAsync([this] { detachVideo(false); }); }; vidWin->centreWithSize(960, 540); vidWin->setVisible(true); videoApply(); }
     void bringBack() { detachPads(false); if (vidWin) { detachVideo(false); set.video = true; rebuild(); } say("Everything is back in the main window"); }
     void setCam(int k, const String& nm) { camName[k] = nm;
        #if SMW_CAMERA
@@ -92,8 +89,8 @@ public:
         for (int i = 0; i < 12; ++i) { int sz = 0; if (auto* d = BinaryData::getNamedResource(("logo_" + String(i) + "_png").toRawUTF8(), sz)) logo[i] = ImageFileFormat::loadFrom(d, (size_t) sz); if (auto* d = BinaryData::getNamedResource(("brand_" + String(i) + "_png").toRawUTF8(), sz)) brand[i] = ImageFileFormat::loadFrom(d, (size_t) sz); }
         cheekL = ImageFileFormat::loadFrom(BinaryData::cheek_l_png, BinaryData::cheek_l_pngSize); cheekR = ImageFileFormat::loadFrom(BinaryData::cheek_r_png, BinaryData::cheek_r_pngSize);
         setWantsKeyboardFocus(true); addAndMakeVisible(over); onTip = [this] (Wg* w, bool on) { if (on) { tipW = w; tipT = Time::getMillisecondCounterHiRes(); } else if (tipW == w) { tipW = nullptr; over.repaint(); } };
-        e.onChange = [this] { rebuild(); }; e.onLearned = [this] { repaint(); if (saveSettings) saveSettings(); }; applyLook(); rebuild(); startTimerHz(30); }
-    ~MainView() override { stopTimer(); padSurf = nullptr; vidSurf = nullptr; padWin.reset(); vidWin.reset(); e.onChange = nullptr; e.onLearned = nullptr; e.setScope(nullptr); }
+        e.virtAvail = VirtOuts::available(); e.onChange = [this] { rebuild(); }; e.onLearned = [this] { repaint(); if (saveSettings) saveSettings(); }; applyLook(); rebuild(); startTimerHz(30); }
+    ~MainView() override { stopTimer(); video.stopAll(); virt.clear(e); padSurf = nullptr; vidSurf = nullptr; padWin.reset(); vidWin.reset(); e.onChange = nullptr; e.onLearned = nullptr; e.setScope(nullptr); }
     void applyLook() { menuLook.bg = tok("panel2"); menuLook.line = tok("line"); menuLook.text = tok("text"); menuLook.hi = tok("sel"); menuLook.hiText = tok("title");
         for (int id : { (int) AlertWindow::backgroundColourId, (int) ComboBox::backgroundColourId, (int) TextEditor::backgroundColourId, (int) ListBox::backgroundColourId, (int) TextButton::buttonColourId }) menuLook.setColour(id, tok("panel2")); for (int id : { (int) AlertWindow::textColourId, (int) ComboBox::textColourId, (int) TextEditor::textColourId, (int) Label::textColourId, (int) TextButton::textColourOffId, (int) ListBox::textColourId, (int) ToggleButton::textColourId }) menuLook.setColour(id, tok("text")); menuLook.setColour(AlertWindow::outlineColourId, tok("line")); menuLook.setColour(PopupMenu::backgroundColourId, tok("panel2")); menuLook.setColour(ResizableWindow::backgroundColourId, tok("panel")); menuLook.setColour(ComboBox::outlineColourId, tok("line")); menuLook.setColour(TextEditor::outlineColourId, tok("line")); menuLook.setColour(ToggleButton::tickColourId, tok("a1")); }
     void say(const String& t) { toast = { t, Time::getMillisecondCounterHiRes() + 2600 }; over.repaint(); }
@@ -138,7 +135,7 @@ public:
         if (id == "icv") { auto* cv = S.addW<WCanvas>(n); cv->tip = "Shows what you touch. Click it to choose what it shows when idle: clock, scene, scope, your own text, or a picture. You can also drop a picture on it."; cv->draw = [this] (Graphics& g, Rectangle<float> r) { drawInfo(g, r); }; cv->mouse = [this, cv] (const MouseEvent&, int k) { if (k == 0) dispMenu(cv); }; return true; }
         if (id == "info") { return false; }
         if (id == "bMidi") { B([this] { e.learn = ! e.learn; e.learnTgt = nullptr; e.info("MIDI LEARN", e.learn ? "ON" : "OFF", e.learn ? "click a control, then move something on your controller" : ""); repaint(); if (saveSettings) saveSettings(); }, [this] { return e.learn; }); return true; }
-        if (id == "bVid") { auto* b = B([this] { if (vidWin) { vidWin->toFront(true); return; } set.video = ! set.video; rebuild(); }, [this] { return set.video || vidWin != nullptr; }); b->tip = "Opens the video side. Right click to put the video in its own window, for another monitor."; b->rclick = [this, b] (const MouseEvent&) { PopupMenu m; m.addItem("Video in its own window", true, vidWin != nullptr, [this] { detachVideo(vidWin == nullptr); }); menu(m, b); }; return true; }
+        if (id == "bVid") { auto* b = B([this] { if (vidWin) { vidWin->toFront(true); return; } set.video = ! set.video; rebuild(); videoApply(); }, [this] { return set.video || vidWin != nullptr; }); b->tip = "Opens the video side. Right click to put the video in its own window, for another monitor."; b->rclick = [this, b] (const MouseEvent&) { PopupMenu m; m.addItem("Video in its own window", true, vidWin != nullptr, [this] { detachVideo(vidWin == nullptr); }); menu(m, b); }; return true; }
         if (id == "bScn") { B([this] { scenesDialog(); }); return true; } if (id == "bSet") { auto* b = B([this] { settingsDialog(); }); b->isCur = nullptr; return true; } if (id == "bGuide") { B([this] { guideDialog(); }); return true; } if (id == "bAbout") { B([this] { aboutDialog(); }); return true; }
         if (id == "thP" || id == "thX") { const int d = id == "thP" ? -1 : 1; B([this, d] { const var ths = Model::m("themes"); int i = 0; for (int k = 0; k < ths.size(); ++k) if (ths[k][0].toString() == set.theme) i = k; setTheme(ths[(i + d + ths.size()) % ths.size()][0].toString()); }); return true; }
         if (id == "thN") { auto* b = B(nullptr, nullptr, [this] { const var ths = Model::m("themes"); for (int k = 0; k < ths.size(); ++k) if (ths[k][0].toString() == set.theme) return ths[k][1].toString(); return String(); }); b->click = [this, b] { PopupMenu m; const var ths = Model::m("themes"); for (int k = 0; k < ths.size(); ++k) { const String key = ths[k][0].toString(); m.addItem(ths[k][1].toString(), true, key == set.theme, [this, key] { setTheme(key); }); } menu(m, b); }; return true; }
@@ -235,9 +232,10 @@ public:
         for (int c = 0; c < 2; ++c) { const float db = lin2db(e.mpk[c].exchange(0)); mLvl[c] = jmax(db, mLvl[c] - 2.2f); if (db > mHold[c]) mHold[c] = db; }
         { auto& out = e.outs[jlimit(0, MAXCH - 1, e.mon.load())]; const float* s = out.buf.getNumSamples() > 0 ? out.buf.getReadPointer(0) : nullptr; if (s) { const int n = jmin(1024, out.buf.getNumSamples()); const float gM = Param::fad2lin(e.mFad->get()); for (int i = 0; i < n; ++i) mScope[(mScopeW + i) & 2047] = s[i] * gM; mScopeW = (mScopeW + n) & 2047; } }
         if (e.touched && now - e.touchT < 60 && e.touched != lastHist) { lastHist = e.touched; e.history.add(e.touched->label.toLowerCase() + " " + e.touched->text()); while (e.history.size() > 30) e.history.remove(0); } if (now - e.touchT > 1500) lastHist = nullptr;
-        tickAll(); if (dlg) dlg->tickAll(); if (padSurf) padSurf->tickAll(); if ((tipW && set.tips && now - tipT > 550) || now < toast.until + 200) over.repaint();
+        if (++virtTick % 30 == 0) virt.sync(e);
+        tickAll(); if (dlg) dlg->tickAll(); if (padSurf) padSurf->tickAll(); if (vidSurf && video.frames.load() != lastVF) { lastVF = video.frames.load(); vidSurf->repaint(); } if ((tipW && set.tips && now - tipT > 550) || now < toast.until + 200) over.repaint();
         const var keys = Model::m("keys"); if (! dlg && hasKeyboardFocus(true)) for (int i = 0; i < NPAD; ++i) { const bool d = KeyPress::isKeyCurrentlyDown(keys[i].toString().toLowerCase()[0]) || KeyPress::isKeyCurrentlyDown(keys[i].toString()[0]); if (d != keyDown[i]) { keyDown[i] = d; if (d) e.padDown(e.pads[i]); else e.padUp(e.pads[i]); } } }
-    Param* lastHist = nullptr;
+    Param* lastHist = nullptr; int lastVF = 0;
     bool keyPressed(const KeyPress& k) override { if (k == KeyPress::spaceKey) { e.padStopAll(); return true; } if (k == KeyPress::escapeKey) { if (dlg) dlg->close(); else if (e.learn) { e.learn = false; repaint(); } return true; } return false; }
     void mouseDown(const MouseEvent&) override { grabKeyboardFocus(); }
     void mouseDoubleClick(const MouseEvent& ev) override { if (ev.position.x < 30 || ev.position.x > W - 30) if (defaultSize) defaultSize(); } std::function<void()> defaultSize;

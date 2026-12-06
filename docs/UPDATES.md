@@ -20,6 +20,9 @@
 - This is the only time the app goes online. It contacts GitHub only, and sends nothing about the user or the computer beyond what any download sends (the IP address, seen by GitHub).
 - Settings has two choices: "Check when the app starts" and "Only when I ask". Offline installers keep working without any of this.
 
+## Status
+- Since 0.7.0 the release workflow signs `latest.json` with the `UPDATE_KEY` repository secret and publishes `latest.json.sig`. The public key is in `native/app/update_pubkey.txt` and is compiled into the app. An update with a missing or wrong signature is ignored.
+
 ## Still to decide
 - Windows shows a SmartScreen warning for unsigned installers. Free signing for open source (SignPath Foundation) is the plan.
 - macOS shows the unidentified developer warning; the manual explains what to do.

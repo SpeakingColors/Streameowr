@@ -1,6 +1,6 @@
 # Streameowr manual
 
-Version 0.6.1. Studio 87, cat suite. Free and open source.
+Version 0.7. Studio 87, cat suite. Free and open source.
 
 ![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
@@ -92,8 +92,23 @@ Press MIDI, click any knob, fader, button or pad, move a control on your MIDI de
 ## 8. The display
 It shows what you touch. Click it to choose what it shows when idle: clock, scene name, big scope, your own text, or a picture. Drop a picture or an animated GIF on it and it is redrawn as two-tone pixel art, animation included.
 
-## 9. Video side
-VIDEO opens the picture side: sources, and the program picture with a movable webcam box and text. Pads can fire visual effects there.
+## 9. Pictures: capture, record, stream
+Press VIDEO to open the picture side.
+
+![The picture side: the program picture on top, the main picture, then the second picture with recording and streaming.](tour/video.png)
+
+- **MAIN PICTURE**: the whole screen, one window (a game, or a browser playing a video), or a camera or capture card. An Xbox on a capture card shows up as a camera.
+- **SECOND PICTURE**: shown small in a corner, usually your webcam. Pick the corner and the size.
+- **TEXT ON SCREEN** writes one line at the bottom of the picture.
+- **SOUND TRACKS**: which output mixes go into the recording, each on its own track (up to four). The first one is also the sound of the stream.
+- **RECORD** saves to your Videos folder, in a folder named Streameowr.
+- **GO LIVE** streams to the address in STREAM SETUP.
+- FULL SCREEN and DETACH show the program picture in its own window.
+
+**Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
+**Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP: `rtmp://live.twitch.tv/app/` followed by your key. Pick the pictures, then GO LIVE.
+
+Pictures are handled by ffmpeg. On Windows it is installed with the app. On macOS and Linux, install ffmpeg yourself (Homebrew, or your package manager). On Linux with Wayland, screen capture only sees windows that run through X11.
 
 ## 10. Detach, themes, scenes
 - DETACH lifts the pads into their own window, for another monitor. Right click VIDEO for the video in its own window. Close that window, or use BRING EVERYTHING BACK in Settings, to put them back.
@@ -102,9 +117,10 @@ VIDEO opens the picture side: sources, and the program picture with a movable we
 - Scenes store the whole desk. SAVE asks before overwriting. Scene files end in `.streameowr`.
 
 ## 11. Not in this version yet
-- Screen, window and game capture, the program picture with text and visual effects, a virtual camera and streaming by itself. For now, use OBS for the picture and Streameowr for every sound.
-- The video side shows cameras and capture cards on Windows and macOS only.
-- The app's own virtual audio driver. Use VB-CABLE or BlackHole.
+- A virtual camera, so other apps can pick the program picture as a webcam.
+- Visual effects fired by pads, and more than two pictures at once.
+- The app's own virtual audio driver on Windows and macOS. Use VB-CABLE or BlackHole for Discord; recording and streaming need no cable.
+- On Linux, an output can be sent to "Streameowr virtual output", which other apps can record from.
 
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.

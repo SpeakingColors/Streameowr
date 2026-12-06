@@ -75,6 +75,9 @@ struct ExtraIO : AudioIODeviceCallback {
     void audioDeviceStopped() override { ok = false; }
 };
 
+// A tap copies chosen output mixes, interleaved, into a queue that another thread reads (recording, streaming, virtual outputs).
+struct Tap { std::atomic<bool> on { false }; int outs[4] { 0, 0, 0, 0 }; std::atomic<int> n { 1 }; AbstractFifo fifo { 1 << 18 }; std::vector<float> buf = std::vector<float>((size_t) (1 << 18)); };
+
 class Engine : public AudioIODeviceCallback, public MidiInputCallback, private Timer {
 public:
     AudioDeviceManager dm; AudioFormatManager fmt;
@@ -83,7 +86,7 @@ public:
     std::atomic<int> nIn { 8 }, nOut { 8 }, mon { 5 }, mA { 0 }, mB { 1 }; std::atomic<bool> audioOn { true }, wantReset { false };
     Param *mFad, *mMute, *mDim, *mMono, *mLim; Sm mg; Limiter mlim; std::atomic<float> mpk[2]; std::atomic<float> cpu { 0 };
     double sr = 48000; int block = 512; AudioBuffer<float> padBus, master;
-    OwnedArray<ExtraIO> extras; std::atomic<ExtraIO*> xio[MAXX];
+    OwnedArray<ExtraIO> extras; std::atomic<ExtraIO*> xio[MAXX]; Tap taps[6];
     float scope[4096] {}; std::atomic<int> scopeW { 0 }; Host* scopeHost = nullptr;
     // touched control, for the display
     Param* touched = nullptr; double touchT = 0; String infoA, infoB, infoC; StringArray history;
@@ -141,7 +144,8 @@ public:
     void start(XmlElement* saved) { dm.initialise(8, 8, saved, true); dm.addAudioCallback(this); refreshMidi(); startTimerHz(60); }
     void refreshMidi() { for (auto* m : midiIns) m->stop(); midiIns.clear(); StringArray names; for (auto& d : MidiInput::getAvailableDevices()) if (auto m = MidiInput::openDevice(d.identifier, this)) { m->start(); names.add(d.name); midiIns.add(m.release()); } midiName = names.isEmpty() ? String("no device yet") : names.joinIntoString(", "); }
     struct Choice { String key, label; };
-    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) c.add({ "pads", "Sound pads" });
+    bool virtAvail = false;
+    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) c.add({ "pads", "Sound pads" }); else if (virtAvail) c.add({ "virt", "Streameowr virtual output (other apps can pick it)" });
         if (auto* d = dm.getCurrentAudioDevice()) { auto names = input ? d->getInputChannelNames() : d->getOutputChannelNames(); auto act = input ? d->getActiveInputChannels() : d->getActiveOutputChannels(); StringArray an; for (int i = 0; i < names.size(); ++i) if (act[i]) an.add(names[i]);
             for (int i = 0; i + 1 < an.size(); i += 2) c.add({ "main:" + String(i) + ":" + String(i + 1), d->getName() + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" });
             for (int i = 0; i < an.size(); ++i) c.add({ "main:" + String(i) + ":-1", d->getName() + ": " + String(i + 1) + " (" + an[i] + ")" }); }
@@ -232,6 +236,8 @@ public:
             if (kind == 1) { if (b < 0) { if (a >= 0 && a < numOut && out[a]) for (int i = 0; i < n; ++i) out[a][i] += (L[i] + R[i]) * 0.5f; } else { if (a >= 0 && a < numOut && out[a]) FloatVectorOperations::add(out[a], L, n); if (b < numOut && out[b]) FloatVectorOperations::add(out[b], R, n); } }
             else if (kind == 2) { if (auto* x = xs[jlimit(0, MAXX - 1, s.io.dev.load())]) if (! x->input) { if (b < 0) { if (a >= 0 && a < XCH) { float* d = x->bus.getWritePointer(a); for (int i = 0; i < n; ++i) d[i] += (L[i] + R[i]) * 0.5f; } } else { if (a >= 0 && a < XCH) x->bus.addFrom(a, 0, L, n); if (b < XCH) x->bus.addFrom(b, 0, R, n); } } }
             if (j == m) { master.addFrom(0, 0, L, n); master.addFrom(1, 0, R, n); } }
+        for (auto& t : taps) { if (! t.on.load(std::memory_order_relaxed)) continue; const int nt = jlimit(1, 4, t.n.load()), need = n * nt * 2; if (t.fifo.getFreeSpace() < need) continue; int s1, n1, s2, n2; t.fifo.prepareToWrite(need, s1, n1, s2, n2); int w = 0; const float* src[8]; for (int k = 0; k < nt; ++k) { auto& o = outs[jlimit(0, MAXCH - 1, t.outs[k])]; src[k * 2] = o.buf.getReadPointer(0); src[k * 2 + 1] = o.buf.getReadPointer(1); }
+            for (int i = 0; i < n; ++i) for (int c = 0; c < nt * 2; ++c, ++w) t.buf[(size_t) (w < n1 ? s1 + w : s2 + w - n1)] = src[c][i]; t.fifo.finishedWrite(need); }
         float* ML = master.getWritePointer(0); float* MR = master.getWritePointer(1); const bool mono = mMono->get() > 0.5f; mg.t = Param::fad2lin(mFad->get()) * (mDim->get() > 0.5f ? 0.1f : 1.0f) * (mMute->get() > 0.5f ? 0.0f : 1.0f);
         for (int i = 0; i < n; ++i) { const float g = mg.next(); if (mono) { const float x = (ML[i] + MR[i]) * 0.5f; ML[i] = MR[i] = x * g; } else { ML[i] *= g; MR[i] *= g; } }
         if (mLim->get() > 0.5f) { float q = 1; mlim.run(ML, MR, n, 0.891f, 1.0f - std::exp(-1.0f / (0.08f * (float) sr)), q); }

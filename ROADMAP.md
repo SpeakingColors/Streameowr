@@ -31,3 +31,7 @@
 Done: native window drawn from the exported page layout, sound engine with all 14 effects, devices and extra devices, routing, pads with sound library, actions, MIDI learn, scenes, panic button, update check (GitHub Releases, SHA-256), installers and CI.
 
 Not done: test on real Windows and macOS hardware; screen, window and game capture; program picture, text and visual effects; virtual camera; streaming; own virtual audio driver; signed update file (Ed25519 key); code signing; Flatpak; animated GIF on the native display; cut and paste in the pad sound editor; detachable pads and video windows in the app; recording to files.
+
+## 0.7: picture desk
+Done: capture, second picture, text, recording with separate sound tracks, streaming, all through ffmpeg; signed updates; Linux virtual outputs.
+Not done: virtual camera (Windows 11 has MFCreateVirtualCamera, needs a small media source component; macOS needs an Apple developer account); pad visual effects; more than two pictures; the page's video side still shows the older controls; own virtual audio driver for Windows and macOS (needs driver signing through Microsoft or Apple).

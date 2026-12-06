@@ -12,12 +12,13 @@ macOS
   Open macos\Streameowr-macOS.pkg. If macOS says it cannot check the developer: right click the file, Open, Open.
   The app goes to Applications, next to "Uninstall Streameowr".
   For a virtual cable use BlackHole (existential.audio/blackhole).
+  For pictures, recording and streaming, install ffmpeg (for example with Homebrew: brew install ffmpeg).
 
 LINUX
   Unpack linux\Streameowr-linux.tar.gz anywhere and start the file "Streameowr" inside.
   Optional menu entry: copy streameowr.desktop to ~/.local/share/applications and streameowr.png to ~/.local/share/icons,
   and put the Streameowr file somewhere on your PATH (for example ~/.local/bin).
-  Camera pictures are not in the Linux build yet.
+  For pictures, recording and streaming, install ffmpeg with your package manager.
 
 YOUR FILES
   Scenes and settings are kept in:

@@ -32,6 +32,8 @@ Name: "desktopicon"; Description: "Put a Streameowr icon on the desktop"
 [Files]
 Source: "..\stage\Streameowr.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\stage\Streameowr-manual.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\stage\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\stage\ffmpeg-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Streameowr"; Filename: "{app}\Streameowr.exe"
