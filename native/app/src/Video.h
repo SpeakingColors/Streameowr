@@ -164,7 +164,7 @@ public:
         fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread();
         if (! proc.start(command(rf), logFile())) { fxPipe.stopNow(); recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
         wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" : ""); if (rec || str) feeder.startThread(); startThread(); return {}; }
-    void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; while (! threadShouldExit()) { const int r = proc.read(buf.data() + got, (int) jmin<size_t>(buf.size() - got, 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
+    void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; while (! threadShouldExit()) { const int r = proc.read(buf.data() + got, (int) std::min<size_t>(buf.size() - got, (size_t) 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
            #if JUCE_WINDOWS
             if (bpp == 4 && cam) smwCamFrame(cam, buf.data());
            #endif
