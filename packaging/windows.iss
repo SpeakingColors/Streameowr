@@ -34,6 +34,11 @@ Source: "..\stage\Streameowr.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\stage\Streameowr-manual.pdf"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\stage\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\stage\ffmpeg-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\stage\StreameowrCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver 64bit
+Source: "..\stage\camera-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Dirs]
+Name: "{commonappdata}\Studio 87\Streameowr"; Permissions: users-modify
 
 [Icons]
 Name: "{group}\Streameowr"; Filename: "{app}\Streameowr.exe"
@@ -46,6 +51,7 @@ Filename: "{app}\Streameowr.exe"; Description: "Start Streameowr"; Flags: nowait
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{commonappdata}\Studio 87\Streameowr"
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
