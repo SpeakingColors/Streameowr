@@ -173,26 +173,32 @@ public:
         return r; }
     void addInput(StringArray& a, const Src& s) const { tq(a, "512");
        #if JUCE_WINDOWS
-        if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else if (s.kind == "window" && gfx) a.addArray({ "-f", "lavfi", "-i", "gfxcapture=hwnd=" + s.arg.upToFirstOccurrenceOf("\t", false, false) + ":max_framerate=30:capture_cursor=1,hwdownload,format=bgra" }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg.fromFirstOccurrenceOf("\t", false, false) : String("desktop") });
+        if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg.fromFirstOccurrenceOf("\t", false, false) : String("desktop") });
        #elif JUCE_MAC
         a.addArray({ "-f", "avfoundation", "-framerate", "30", "-capture_cursor", "1", "-i", s.arg + ":none" });
        #else
         if (s.kind == "cam") a.addArray({ "-f", "v4l2", "-i", s.arg }); else a.addArray({ "-f", "x11grab", "-framerate", "30", "-i", s.arg });
        #endif
     }
+    // One picture source as a filter graph pad. Windows windows with gfxcapture are a source filter inside the graph (it does not open as an -i input), the rest are ffmpeg inputs.
+    String srcPad(StringArray& a, String& pre, int& idx, const Src& s, const char* tag) const {
+       #if JUCE_WINDOWS
+        if (s.kind == "window" && gfx) { pre << "gfxcapture=hwnd=" << s.arg.upToFirstOccurrenceOf("\t", false, false) << ":max_framerate=30:capture_cursor=1,hwdownload,format=bgra[g" << tag << "];"; return "[g" + String(tag) + "]"; }
+       #endif
+        addInput(a, s); return "[" + String(idx++) + ":v]"; }
     static String esc(String t) { return t.replace("\\", "/").replace(":", "\\:").replace("'", "").replace("%", "").replace(",", " ").replace(";", " "); }
     StringArray command(const File& recFile) { StringArray a { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "warning", "-y" }; const bool out = recFile != File() || streaming; const int nt = jlimit(1, 4, tracks.size()); int vi = 0;
         if (out) { tq(a, "1024"); a.addArray({ "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i", "pipe:0" }); vi = 1; }
-        String fc; int idx = vi; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); } else addInput(a, mainSrc);
-        fc << "[" << idx << ":v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg]"; String cur = "bg"; ++idx;
-        if (pipSrc.kind != "none") { addInput(a, pipSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (corner == 0 || corner == 2) ? "24" : "W-w-24", y = corner < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip];[" << cur << "][pip]overlay=" << x << ":" << y << "[v1]"; cur = "v1"; ++idx; }
-        if (thirdSrc.kind != "none") { addInput(a, thirdSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; ++idx; }
+        String fc, pre; int idx = vi; String mref; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); mref = "[" + String(idx++) + ":v]"; } else mref = srcPad(a, pre, idx, mainSrc, "m");
+        fc << mref << "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg]"; String cur = "bg";
+        if (pipSrc.kind != "none") { const String pref = srcPad(a, pre, idx, pipSrc, "p"); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (corner == 0 || corner == 2) ? "24" : "W-w-24", y = corner < 2 ? "24" : "H-h-24"; fc << ";" << pref << "scale=" << pw << ":-2[pip];[" << cur << "][pip]overlay=" << x << ":" << y << "[v1]"; cur = "v1"; }
+        if (thirdSrc.kind != "none") { const String tref = srcPad(a, pre, idx, thirdSrc, "t"); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";" << tref << "scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; }
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
         tq(a, "64"); a.addArray({ "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
         const bool camFile = vcam && camDev.isNotEmpty(), camBig = vcam && ! camFile;   // camFile: Linux, ffmpeg writes to the loopback device itself. camBig: Windows, the app passes big pictures on
         const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0) + (camFile ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (camFile) fc << "[vcamo]"; if (camBig) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
         if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && streaming && recFile != File() ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");
-        a.addArray({ "-filter_complex", fc });
+        a.addArray({ "-filter_complex", pre + fc });
         if (recFile != File()) { a.addArray({ "-map", "[vrec]" }); for (int t = 0; t < nt; ++t) a.addArray({ "-map", "[a" + String(t) + "]" }); a.addArray({ "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", recFile.getFullPathName() }); }
         if (streaming) a.addArray({ "-map", "[vstr]", "-map", recFile != File() ? "[as]" : "[a0]", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-f", "flv", streamUrl });
         if (camFile) a.addArray({ "-map", "[vcamo]", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-f", camFmt, camDev });
