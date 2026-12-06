@@ -48,6 +48,7 @@ jobs:
       - name: Self test of the sound engine
         run: |
           exe=$(find build -name "Streameowr.exe" | head -1); "$exe" --selftest || true
+          if [ -f selftest-windows.txt ]; then echo "::notice::$(head -c 400 selftest-windows.txt)"; else echo "::warning::The self test left no report"; fi
       - uses: microsoft/setup-msbuild@v2
       - name: Virtual camera component
         shell: cmd
