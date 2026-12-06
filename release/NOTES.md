@@ -7,7 +7,9 @@ Test build of the Streameowr app for Windows, macOS and Linux.
 - Extra devices and captures recover more cleanly after a gap in their sound (a short refill instead of stutter).
 
 **Tested so far**
-- On Linux: the self test (sound engine, the new capture feed with a made-up source, the camera command, recording a screen with a camera branch). Not tested on real machines: the Windows system and app capture (it compiles; it has never run on a real Windows PC), the Linux camera with a real v4l2loopback device, the macOS ffmpeg screen, the Windows 11 virtual camera, streaming and cameras.
+- On Linux: the self test (sound engine, the new capture feed with a made-up source, the camera command, recording a screen with a camera branch).
+- On the Windows build machine (a server, no speakers): Windows handed out both capture streams (system sound without our own output, and one app), frames arrived at 48 kHz, and stopping worked. What was captured there was silence.
+- Not tested on real machines: the Windows capture with real sound on a Windows 11 PC, and picking it in the app's lists; the Linux camera with a real v4l2loopback device; the macOS ffmpeg screen; the Windows 11 virtual camera; streaming and cameras.
 
 **Not in this build**
 - Virtual camera on macOS. System sound and single apps as inputs on macOS and Linux. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
