@@ -58,6 +58,11 @@ void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err) { 
     if (FAILED(hr)) { err = "Windows could not start the virtual camera (code 0x" + juce::String::toHexString((int) hr) + "). It needs Windows 11."; smwCamStop(c); return nullptr; } return c; }
 void smwCamFrame(void* p, const void* bgra) { auto* c = (SmwCam*) p; if (! c || ! c->view) return; memcpy(c->view + 16, bgra, (size_t) c->w * c->h * 4); ((UINT*) c->view)[3] = ++c->seq; }
 juce::StringArray smwWindowTitles() { juce::StringArray r; EnumWindows(enumProc, (LPARAM) &r); return r; }
+// Each entry: window handle (decimal), tab, program file name, tab, title. The handle lets ffmpeg's Windows.Graphics.Capture source follow a window whose title keeps changing (a browser tab, a video).
+static BOOL CALLBACK enumProc2(HWND h, LPARAM lp) { if (! IsWindowVisible(h) || GetWindow(h, GW_OWNER) != nullptr) return TRUE; wchar_t t[256]; if (GetWindowTextW(h, t, 256) <= 0) return TRUE; const juce::String title(t); if (title == "Streameowr" || title == "Program Manager") return TRUE;
+    DWORD pid = 0; GetWindowThreadProcessId(h, &pid); juce::String exe; if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) { wchar_t buf[MAX_PATH]; DWORD n = MAX_PATH; if (QueryFullProcessImageNameW(ph, 0, buf, &n)) exe = juce::File(juce::String(buf)).getFileName(); CloseHandle(ph); }
+    ((juce::StringArray*) lp)->add(juce::String((juce::int64) (juce::pointer_sized_int) h) + "\t" + exe + "\t" + title); return TRUE; }
+juce::StringArray smwWindowList() { juce::StringArray r; EnumWindows(enumProc2, (LPARAM) &r); return r; }
 
 // ---- sound of the whole PC or of one app, without a driver (WASAPI loopback) ----
 // One app: process loopback, ActivateAudioInterfaceAsync on VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK with the app's process id and

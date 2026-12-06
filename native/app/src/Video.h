@@ -15,7 +15,7 @@
 namespace smw {
 #if JUCE_WINDOWS
 // implemented in ProcWin.cpp, the only file that includes windows.h
-void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); void* smwPipeCreate(const juce::String& name); bool smwPipeConnect(void* h); void smwPipeUnblock(const juce::String& name); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
+void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); juce::StringArray smwWindowList(); void* smwPipeCreate(const juce::String& name); bool smwPipeConnect(void* h); void smwPipeUnblock(const juce::String& name); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
 #endif
 // A child process with its input and output as pipes, and its messages written to a log file.
 struct Proc {
@@ -106,7 +106,13 @@ public:
     bool tqIn = false;
     bool probeTq() const { ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc=s=16x16:d=0.1", "-f", "null", "-" }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return false; c.readAllProcessOutput(); return c.waitForProcessToFinish(5000) && c.getExitCode() == 0; }
     void tq(StringArray& a, const char* n) const { if (tqIn) a.addArray({ "-thread_queue_size", n }); }
-    void findFfmpeg() { locateFfmpeg(); tqIn = available() && probeTq(); }
+    // gfxcapture (ffmpeg 8 and later, Windows): Windows.Graphics.Capture. Unlike gdigrab it sees browsers, games and other GPU-drawn windows, and it follows a window by its handle even when the title changes.
+    bool gfx = false;
+    void findFfmpeg() { locateFfmpeg(); tqIn = available() && probeTq();
+       #if JUCE_WINDOWS
+        gfx = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Windows.Graphics.Capture");
+       #endif
+    }
     void locateFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
         const File here = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
        #if JUCE_WINDOWS
@@ -156,7 +162,7 @@ public:
     Array<Src> sources() { Array<Src> r; r.add({ "No picture", "none", {} }); if (! available()) return r;
        #if JUCE_WINDOWS
         r.add({ "Whole screen", "screen", "desktop" });
-        for (auto& s : smwWindowTitles()) r.add({ "Window: " + s.substring(0, 48), "window", s });
+        for (auto& l : smwWindowList()) { const auto p = StringArray::fromTokens(l, "\t", ""); if (p.size() < 3) continue; const String exe = p[1].upToLastOccurrenceOf(".", false, false); r.add({ "Window: " + p[2].substring(0, 44) + (exe.isNotEmpty() ? " (" + exe + ")" : String()), "window", p[0] + "\t" + p[2] }); }
         for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" }))) if (l.contains("(video)") && l.contains("\"")) { const String nm = l.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false); r.add({ "Camera: " + nm, "cam", nm }); }
        #elif JUCE_MAC
         bool vid = false; for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "" }))) { if (l.contains("video devices")) { vid = true; continue; } if (l.contains("audio devices")) vid = false; if (! vid || ! l.contains("] [")) continue; const String rest = l.fromLastOccurrenceOf("] [", false, false); const String idx = rest.upToFirstOccurrenceOf("]", false, false), nm = rest.fromFirstOccurrenceOf("] ", false, false).trim(); const bool scr = nm.startsWithIgnoreCase("Capture screen"); r.add({ scr ? "Screen " + nm.getLastCharacters(1) : "Camera: " + nm, scr ? "screen" : "cam", idx }); }
@@ -167,7 +173,7 @@ public:
         return r; }
     void addInput(StringArray& a, const Src& s) const { tq(a, "512");
        #if JUCE_WINDOWS
-        if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg : String("desktop") });
+        if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else if (s.kind == "window" && gfx) a.addArray({ "-f", "lavfi", "-i", "gfxcapture=hwnd=" + s.arg.upToFirstOccurrenceOf("\t", false, false) + ":max_framerate=30:capture_cursor=1,hwdownload,format=bgra" }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg.fromFirstOccurrenceOf("\t", false, false) : String("desktop") });
        #elif JUCE_MAC
         a.addArray({ "-f", "avfoundation", "-framerate", "30", "-capture_cursor", "1", "-i", s.arg + ":none" });
        #else

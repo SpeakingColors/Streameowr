@@ -1,5 +1,9 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+**New in 0.9.2**
+- Windows: a browser (a YouTube video, a web page), a game or any other window drawn by the graphics card can now be a picture. The app uses Windows' own window capture (Windows.Graphics.Capture), which sees those windows where the old method showed black, and it follows the window itself, so a tab whose title keeps changing still works. The window list now shows the program name too, for example "(chrome)".
+- The window keeps its size: opening or closing the picture side no longer takes a maximized or full screen window out of that state, and a normal window comes back to the same size instead of shrinking a little each time.
+
 **Fixed in 0.9.1**
 - Windows: pictures (webcam, screen, windows) would not start and showed "stopped: ... Move this option before the file it belongs to". The ffmpeg that ships with the installer is a newer version that no longer accepts one option the app gave it. The app now asks ffmpeg which kind it is and only gives that option to versions that take it. Checked on Linux with the same new ffmpeg version and with an older one; the Windows build now runs a picture test with the shipped ffmpeg before it is released.
 
