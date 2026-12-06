@@ -84,7 +84,9 @@ jobs:
         run: |
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
           cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          cmake --build build --config Release --parallel 4
+          set +e
+          cmake --build build --config Release --parallel 4 2>&1 | tee build.log; code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then grep -E "error:|fatal error" build.log | head -10 | while IFS= read -r l; do echo "::error::${l:0:300}"; done; exit "$code"; fi
       - name: Installer (.pkg)
         run: |
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
