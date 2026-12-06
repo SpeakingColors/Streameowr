@@ -8,6 +8,10 @@
  #include <fcntl.h>
  #include <sys/wait.h>
 #endif
+#if JUCE_LINUX
+ #include <sys/ioctl.h>
+ #include <linux/videodev2.h>
+#endif
 namespace smw {
 #if JUCE_WINDOWS
 // implemented in ProcWin.cpp, the only file that includes windows.h
@@ -56,7 +60,7 @@ struct VirtOuts { struct One : Thread { Engine& e; int strip, tap; Proc p; Strin
 class Video : private Thread {
 public:
     struct Src { String label, kind, arg; };   // kind: none, screen, window, cam
-    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }, thirdSrc { "No third picture", "none", {} }; int corner = 3, pipSize = 1; String text, streamUrl, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
+    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }, thirdSrc { "No third picture", "none", {} }; int corner = 3, pipSize = 1; String text, streamUrl, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; String camDev, camFmt = "v4l2";   /* camDev, Linux: the v4l2loopback device the program picture is sent to */ int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
     // visual effects fired by pads: drawn by the app into a small see-through picture that ffmpeg lays over the program picture
     struct Fx { String kind, text; Colour col; double t0; }; std::vector<Fx> fx; bool fxDirty = true; Random rnd;
     // the effect picture goes to ffmpeg as a steady 15 pictures a second through a named pipe
@@ -98,14 +102,50 @@ public:
     struct Feeder : Thread { Video& v; Feeder(Video& vv) : Thread("video sound"), v(vv) {} void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0]; while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(4); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! v.proc.write(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) wait(50); } } } feeder { *this };
     Video(Engine& en) : Thread("video preview"), e(en) { findFfmpeg(); }
     ~Video() override { stopAll(); camOff(); }
-    void findFfmpeg() { const File here = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
+    void findFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
+        const File here = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
        #if JUCE_WINDOWS
         for (auto f : { here.getChildFile("ffmpeg.exe") }) if (f.existsAsFile()) { ffmpeg = f; return; } const String path = SystemStats::getEnvironmentVariable("PATH", {}); for (auto& d : StringArray::fromTokens(path, ";", "")) if (File::isAbsolutePath(d) && File(d).getChildFile("ffmpeg.exe").existsAsFile()) { ffmpeg = File(d).getChildFile("ffmpeg.exe"); return; }
        #else
         for (auto p : { here.getChildFile("ffmpeg").getFullPathName(), String("/opt/homebrew/bin/ffmpeg"), String("/usr/local/bin/ffmpeg"), String("/usr/bin/ffmpeg") }) if (File(p).existsAsFile()) { ffmpeg = File(p); return; }
+        for (auto& d : StringArray::fromTokens(SystemStats::getEnvironmentVariable("PATH", {}), ":", "")) if (File::isAbsolutePath(d) && File(d).getChildFile("ffmpeg").existsAsFile()) { ffmpeg = File(d).getChildFile("ffmpeg"); return; }
        #endif
     }
     bool available() const { return ffmpeg.existsAsFile(); }
+    // what to tell someone whose computer has no ffmpeg: the exact command where there is one
+    static String ffmpegInstallCommand() {
+       #if JUCE_MAC
+        return "brew install ffmpeg";
+       #else
+        return {};
+       #endif
+    }
+    static bool homebrewFound() { return File("/opt/homebrew/bin/brew").existsAsFile() || File("/usr/local/bin/brew").existsAsFile(); }
+    // ---- Linux virtual camera: a v4l2loopback device, which other apps see as a camera ----
+    static constexpr const char* loopbackCommand = "sudo modprobe v4l2loopback devices=1 video_nr=10 card_label=\"Streameowr\" exclusive_caps=1";
+    static bool camOutSupported() {
+       #if JUCE_WINDOWS || JUCE_LINUX
+        return true;
+       #else
+        return false;
+       #endif
+    }
+    // true when the driver behind a video device says it is v4l2loopback (asked with VIDIOC_QUERYCAP)
+    static bool isLoopbackDevice(const String& path) {
+       #if JUCE_LINUX
+        int fd = ::open(path.toRawUTF8(), O_RDWR | O_NONBLOCK); if (fd < 0) fd = ::open(path.toRawUTF8(), O_RDONLY | O_NONBLOCK); if (fd < 0) return false;
+        struct v4l2_capability cap; std::memset(&cap, 0, sizeof(cap)); const bool ok = ::ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 && isLoopbackDriver(String::fromUTF8((const char*) cap.driver, (int) ::strnlen((const char*) cap.driver, sizeof(cap.driver)))); ::close(fd); return ok;
+       #else
+        ignoreUnused(path); return false;
+       #endif
+    }
+    static bool isLoopbackDriver(const String& driver) { return driver.trim().equalsIgnoreCase("v4l2 loopback"); }
+    // the loopback devices on this computer, a device with our own label first
+    static StringArray loopbackDevices() { StringArray r;
+       #if JUCE_LINUX
+        for (int i = 0; i < 64; ++i) { const String p = "/dev/video" + String(i); if (! File(p).exists() || ! isLoopbackDevice(p)) continue; if (File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().containsIgnoreCase("Streameowr")) r.insert(0, p); else r.add(p); }
+       #endif
+        return r; }
     static File logFile() { return Engine::dataDir().getChildFile("picture-log.txt"); }
     String runAndRead(const StringArray& args) { ChildProcess c; if (! c.start(args, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return {}; const String out = c.readAllProcessOutput(); c.waitForProcessToFinish(4000); return out; }
     Array<Src> sources() { Array<Src> r; r.add({ "No picture", "none", {} }); if (! available()) return r;
@@ -117,7 +157,7 @@ public:
         bool vid = false; for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "" }))) { if (l.contains("video devices")) { vid = true; continue; } if (l.contains("audio devices")) vid = false; if (! vid || ! l.contains("] [")) continue; const String rest = l.fromLastOccurrenceOf("] [", false, false); const String idx = rest.upToFirstOccurrenceOf("]", false, false), nm = rest.fromFirstOccurrenceOf("] ", false, false).trim(); const bool scr = nm.startsWithIgnoreCase("Capture screen"); r.add({ scr ? "Screen " + nm.getLastCharacters(1) : "Camera: " + nm, scr ? "screen" : "cam", idx }); }
        #else
         const String disp = SystemStats::getEnvironmentVariable("DISPLAY", {}); if (disp.isNotEmpty()) r.add({ "Whole screen", "screen", disp });
-        for (int i = 0; i < 10; ++i) { const File dev("/dev/video" + String(i)); if (! dev.exists()) continue; const String nm = File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().trim(); r.add({ "Camera: " + (nm.isEmpty() ? dev.getFullPathName() : nm) + " (" + String(i) + ")", "cam", dev.getFullPathName() }); }
+        for (int i = 0; i < 10; ++i) { const File dev("/dev/video" + String(i)); if (! dev.exists() || isLoopbackDevice(dev.getFullPathName())) continue; const String nm = File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().trim(); r.add({ "Camera: " + (nm.isEmpty() ? dev.getFullPathName() : nm) + " (" + String(i) + ")", "cam", dev.getFullPathName() }); }
        #endif
         return r; }
     void addInput(StringArray& a, const Src& s) const { a.addArray({ "-thread_queue_size", "512" });
@@ -138,12 +178,15 @@ public:
         if (thirdSrc.kind != "none") { addInput(a, thirdSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; ++idx; }
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
         a.addArray({ "-thread_queue_size", "64", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
-        const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (vcam) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
+        const bool camFile = vcam && camDev.isNotEmpty(), camBig = vcam && ! camFile;   // camFile: Linux, ffmpeg writes to the loopback device itself. camBig: Windows, the app passes big pictures on
+        const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0) + (camFile ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (camFile) fc << "[vcamo]"; if (camBig) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
         if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && streaming && recFile != File() ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");
         a.addArray({ "-filter_complex", fc });
         if (recFile != File()) { a.addArray({ "-map", "[vrec]" }); for (int t = 0; t < nt; ++t) a.addArray({ "-map", "[a" + String(t) + "]" }); a.addArray({ "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", recFile.getFullPathName() }); }
         if (streaming) a.addArray({ "-map", "[vstr]", "-map", recFile != File() ? "[as]" : "[a0]", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-f", "flv", streamUrl });
-        a.addArray({ "-map", "[prev]", "-f", "rawvideo", "-pix_fmt", vcam ? "bgra" : "rgb24", "pipe:1" }); return a; }
+        if (camFile) a.addArray({ "-map", "[vcamo]", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-f", camFmt, camDev });
+        a.addArray({ "-map", "[prev]", "-f", "rawvideo", "-pix_fmt", camBig ? "bgra" : "rgb24", "pipe:1" }); return a; }
+    static constexpr const char* noLoopback = "No v4l2loopback camera device was found";
     void camOff() {
        #if JUCE_WINDOWS
         if (cam) { smwCamStop(cam); cam = nullptr; }
@@ -154,16 +197,19 @@ public:
     String restart(bool preview) { const bool rec = recording, str = streaming; stopAll(); recording = rec; streaming = str; if (! preview && ! rec && ! str && ! vcam) { camOff(); return {}; }
        #if JUCE_WINDOWS
         if (vcam && ! cam) { String err; cam = smwCamStart(1280, 720, SMW_CAM_CLSID, err); if (! cam) { vcam = false; return err; } } else if (! vcam) camOff();
+        camDev = {};
+       #elif JUCE_LINUX
+        if (vcam && camFmt == "v4l2") { camDev = loopbackDevices()[0]; if (camDev.isEmpty()) { vcam = false; return noLoopback; } } else if (! vcam) camDev = {};
        #else
-        if (vcam) { vcam = false; return "The virtual camera works on Windows 11 only, for now"; }
+        camDev = {}; if (vcam) { vcam = false; return "The virtual camera works on Windows 11 and Linux only, for now"; }
        #endif
-        fw = vcam ? 1280 : PW; fh = vcam ? 720 : PH; bpp = vcam ? 4 : 3; if (! available()) { recording = streaming = false; return "ffmpeg was not found, so pictures cannot run"; }
+        const bool camBig = vcam && camDev.isEmpty(); fw = camBig ? 1280 : PW; fh = camBig ? 720 : PH; bpp = camBig ? 4 : 3; if (! available()) { recording = streaming = false; return "ffmpeg was not found, so pictures cannot run"; }
         if (str && ! streamUrl.startsWith("rtmp")) { streaming = false; return "Set the stream address first (STREAM SETUP)"; }
         File rf; if (rec) { File dir = File::getSpecialLocation(File::userMoviesDirectory).getChildFile("Streameowr"); dir.createDirectory(); rf = dir.getChildFile("Streameowr " + Time::getCurrentTime().formatted("%Y-%m-%d %H.%M.%S") + ".mkv"); lastFile = rf.getFullPathName(); }
         if (rec || str) { auto& t = e.taps[0]; t.fifo.reset(); const int nt = jlimit(1, 4, tracks.size()); for (int i = 0; i < 4; ++i) t.outs[i] = i < tracks.size() ? tracks[i] : 0; t.n = nt; t.on = true; }
         fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread();
         if (! proc.start(command(rf), logFile())) { fxPipe.stopNow(); recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
-        wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" : ""); if (rec || str) feeder.startThread(); startThread(); return {}; }
+        wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" + (camDev.isNotEmpty() ? " (" + camDev + ")" : String()) : String()); if (rec || str) feeder.startThread(); startThread(); return {}; }
     void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; while (! threadShouldExit()) { const int r = proc.read(buf.data() + got, (int) std::min<size_t>(buf.size() - got, (size_t) 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
            #if JUCE_WINDOWS
             if (bpp == 4 && cam) smwCamFrame(cam, buf.data());

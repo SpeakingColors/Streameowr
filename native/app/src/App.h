@@ -65,7 +65,8 @@ public:
     std::unique_ptr<CameraDevice> cam[2]; std::unique_ptr<Component> camView[2];
    #endif
     String camName[2], updNote; Rectangle<float> camRect[2]; Video video { e }; VirtOuts virt; int virtTick = 0;
-    void videoApply() { const String err = video.restart(set.video || vidWin != nullptr); if (err.isNotEmpty()) say(err); if (saveSettings) saveSettings(); }
+    void videoApply() { const String err = video.restart(set.video || vidWin != nullptr); if (err == Video::noLoopback) helpDialog(1); else if (err.isNotEmpty()) say(err); if (saveSettings) saveSettings(); }
+    void helpDialog(int kind);   // 0: how to get ffmpeg, 1: how to make a camera device on Linux
     struct FloatWin : DocumentWindow { std::function<void()> onClose; FloatWin(const String& nm) : DocumentWindow(nm, Colours::black, DocumentWindow::allButtons) { setUsingNativeTitleBar(true); setResizable(true, true); } void closeButtonPressed() override { if (onClose) onClose(); } };
     struct PadsSurface : Surface { MainView& m; PadsSurface(MainView& mv) : Surface(mv.e, mv.set), m(mv) { for (int i = 0; i < NPAD; ++i) { Node n; n.r = { 0, 0, 10, 10 }; addW<WPad>(n, e.pads[i], mv); } setSize(1120, 190); }
         void paintUnder(Graphics& g) override { g.fillAll(tok("panel")); } void resized() override { bg.setBounds(getLocalBounds()); const float gw = ((float) getWidth() - 14 - 7 * 7) / 8, gh = ((float) getHeight() - 14 - 7) / 2; for (int i = 0; i < ws.size(); ++i) { ws[i]->n.r = { 7 + (float) (i % 8) * (gw + 7), 7 + (float) (i / 8) * (gh + 7), gw, gh }; ws[i]->place(); } } };
