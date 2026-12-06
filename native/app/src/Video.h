@@ -107,10 +107,13 @@ public:
     bool probeTq() const { ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc=s=16x16:d=0.1", "-f", "null", "-" }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return false; c.readAllProcessOutput(); return c.waitForProcessToFinish(5000) && c.getExitCode() == 0; }
     void tq(StringArray& a, const char* n) const { if (tqIn) a.addArray({ "-thread_queue_size", n }); }
     // gfxcapture (ffmpeg 8 and later, Windows): Windows.Graphics.Capture. Unlike gdigrab it sees browsers, games and other GPU-drawn windows, and it follows a window by its handle even when the title changes.
-    bool gfx = false;
+    bool gfx = false, gfxHas = false, gfxChecked = false;
+    // It also needs a Direct3D 11 device (a graphics card or driver). Tried once, the first time the source list is built; without it, windows fall back to gdigrab.
+    void checkGfx() { if (gfxChecked) return; gfxChecked = true; if (! gfxHas) return; ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-filter_complex", "gfxcapture=monitor_idx=0,hwdownload,format=bgra", "-frames:v", "1", "-f", "null", "-" }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return; c.readAllProcessOutput(); gfx = c.waitForProcessToFinish(8000) && c.getExitCode() == 0; }
     void findFfmpeg() { locateFfmpeg(); tqIn = available() && probeTq();
        #if JUCE_WINDOWS
-        gfx = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Filter gfxcapture");   // the help names the filter when the build has it, else "Unknown filter"
+        gfxHas = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Filter gfxcapture");   // the help names the filter when the build has it, else "Unknown filter"
+        gfx = false; gfxChecked = false;
        #endif
     }
     void locateFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
@@ -161,6 +164,7 @@ public:
     String runAndRead(const StringArray& args) { ChildProcess c; if (! c.start(args, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return {}; const String out = c.readAllProcessOutput(); c.waitForProcessToFinish(4000); return out; }
     Array<Src> sources() { Array<Src> r; r.add({ "No picture", "none", {} }); if (! available()) return r;
        #if JUCE_WINDOWS
+        checkGfx();
         r.add({ "Whole screen", "screen", "desktop" });
         for (auto& l : smwWindowList()) { const auto p = StringArray::fromTokens(l, "\t", ""); if (p.size() < 3) continue; const String exe = p[1].upToLastOccurrenceOf(".", false, false); r.add({ "Window: " + p[2].substring(0, 44) + (exe.isNotEmpty() ? " (" + exe + ")" : String()), "window", p[0] + "\t" + p[2] }); }
         for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" }))) if (l.contains("(video)") && l.contains("\"")) { const String nm = l.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false); r.add({ "Camera: " + nm, "cam", nm }); }
