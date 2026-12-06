@@ -1,6 +1,6 @@
 # Streameowr manual
 
-Version 0.6. Studio 87, cat suite. Free and open source.
+Version 0.6.1. Studio 87, cat suite. Free and open source.
 
 ![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
@@ -64,7 +64,7 @@ Press ROUTING. Each input row shows where it comes from and the outputs it feeds
 **Modes.** One shot plays to its end. Hold plays only while pressed. Loop runs until pressed again. "Pressed again" either cuts and restarts, or layers.
 **Example: the alarm stutter.** Alarm on Hold: tap, tap, tap, then hold for the long one.
 
-**The editor.** Drag the green and pink lines to trim. Fades, level (up to +24 dB), pitch, reverse and normalize are below. The effects module on the right belongs to this pad alone: add the Clipper or the Limiter to push a pad loud without clipping.
+**The editor.** Drag the green and pink lines to trim. CUT, COPY, PASTE and CROP work on the part between the two lines; PASTE goes in at the green line, also on another pad. Fades, level (up to +24 dB), pitch, reverse and normalize are below. The effects module on the right belongs to this pad alone: add the Clipper or the Limiter to push a pad loud without clipping.
 
 ## 6. Actions: quick automations on a pad
 An action is a small, DAW-like automation that one press fires. It works on the channels you choose and puts everything back when it ends.
@@ -90,13 +90,14 @@ An action is a small, DAW-like automation that one press fires. It works on the 
 Press MIDI, click any knob, fader, button or pad, move a control on your MIDI device. Settings lists every link.
 
 ## 8. The display
-It shows what you touch. Click it to choose what it shows when idle: clock, scene name, big scope, your own text, or a picture. Drop a picture or an animated GIF on it and it is redrawn as two-tone pixel art.
+It shows what you touch. Click it to choose what it shows when idle: clock, scene name, big scope, your own text, or a picture. Drop a picture or an animated GIF on it and it is redrawn as two-tone pixel art, animation included.
 
 ## 9. Video side
 VIDEO opens the picture side: sources, and the program picture with a movable webcam box and text. Pads can fire visual effects there.
 
 ## 10. Detach, themes, scenes
-- ⧉ DETACH lifts the pads or the video side out, for another monitor. Drag back to the edge, press DOCK, double click the title, or use BRING EVERYTHING BACK in Settings.
+- DETACH lifts the pads into their own window, for another monitor. Right click VIDEO for the video in its own window. Close that window, or use BRING EVERYTHING BACK in Settings, to put them back.
+- **Slow computer?** Settings has a SAFETY BUFFER (1024, 2048, 4096): fewer crackles, more delay.
 - The row under MIDI / VIDEO / SCENES switches colour theme and dark or light.
 - Scenes store the whole desk. SAVE asks before overwriting. Scene files end in `.streameowr`.
 

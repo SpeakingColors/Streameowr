@@ -201,7 +201,17 @@ public:
         const float p = s.pan->get() / 100.0f, x = (p <= 0 ? p + 1 : p) * 1.5707963f; s.pl.t = std::cos(x); s.pr.t = std::sin(x); s.gF.t = Param::fad2lin(s.fad->get()); s.gM.t = heard ? 1.0f : 0.0f; float pk = 0;
         for (int i = 0; i < n; ++i) { const float g = s.gF.next() * s.gM.next(), a = s.pl.next(), b = s.pr.next(), l = L[i], r = R[i]; float ol, orr; if (p <= 0) { ol = l + r * a; orr = r * b; } else { ol = l * a; orr = r + l * b; } L[i] = ol * g; R[i] = orr * g; pk = jmax(pk, std::abs(L[i]), std::abs(R[i])); }
         if (pk > s.pk.load(std::memory_order_relaxed)) s.pk.store(pk, std::memory_order_relaxed); }
+    // Safety buffer: for slow computers the engine can work in bigger blocks than the sound card gives, at the cost of delay.
+    std::atomic<int> safeBlock { 0 }; AudioBuffer<float> sIn { 16, 16384 }, sOut { 16, 16384 }, sTmp { 16, 8192 }; int sInN = 0, sOutN = 0, sCur = 0;
     void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override {
+        const int sb = safeBlock.load(); if (sb <= 0 || sb > 8192 || n >= sb || n > 8192) { sCur = 0; processBlock(in, numIn, out, numOut, n); return; }
+        if (sCur != sb) { sCur = sb; sInN = 0; sOutN = 0; } const int ci = jmin(16, numIn), co = jmin(16, numOut);
+        for (int c = 0; c < ci; ++c) { if (in[c]) sIn.copyFrom(c, sInN, in[c], n); else sIn.clear(c, sInN, n); } sInN += n;
+        while (sInN >= sb && sOutN + sb <= 16384) { const float* ip[16]; float* op[16]; for (int c = 0; c < 16; ++c) { ip[c] = sIn.getReadPointer(c); op[c] = sTmp.getWritePointer(c); } processBlock(ip, ci, op, co, sb);
+            for (int c = 0; c < co; ++c) sOut.copyFrom(c, sOutN, sTmp, c, 0, sb); sOutN += sb; sInN -= sb; for (int c = 0; c < ci; ++c) std::memmove(sIn.getWritePointer(c), sIn.getReadPointer(c) + sb, sizeof(float) * (size_t) sInN); }
+        for (int c = 0; c < numOut; ++c) { if (! out[c]) continue; if (c < co && sOutN >= n) FloatVectorOperations::copy(out[c], sOut.getReadPointer(c), n); else FloatVectorOperations::clear(out[c], n); }
+        if (sOutN >= n) { sOutN -= n; for (int c = 0; c < co; ++c) std::memmove(sOut.getWritePointer(c), sOut.getReadPointer(c) + n, sizeof(float) * (size_t) sOutN); } }
+    void processBlock(const float* const* in, int numIn, float* const* out, int numOut, int n) noexcept {
         ScopedNoDenormals nd; for (int c = 0; c < numOut; ++c) if (out[c]) FloatVectorOperations::clear(out[c], n);
         if (n > master.getNumSamples() || master.getNumSamples() == 0) return; runCmds();
         if (! audioOn.load()) { wantReset = true; for (auto& v : voices) v.on = false; return; }
@@ -239,6 +249,18 @@ public:
     void padStopAll() { Cmd c; c.type = 2; c.tc = 0.008f; send(c); for (auto& p : pads) p.looping = false; info("SOUND PADS", "STOPPED", "all pads cut"); }
     bool padLoadFile(Pad& pd, const File& f) { auto s = decode(std::unique_ptr<AudioFormatReader>(fmt.createReaderFor(f))); if (! s) return false; padStop(pd); retire(pd.smp); pd.smp = s; pd.gen = {}; pd.file = f.getFullPathName(); pd.name = f.getFileNameWithoutExtension().substring(0, 18); pd.snd = true;
         for (auto* p : { pd.start, pd.end, pd.fin, pd.fout, pd.gain, pd.semi, pd.rev }) p->set(p->def); return true; }
+    Sample::Ptr clip;
+    static Sample::Ptr join(std::initializer_list<std::tuple<Sample*, int, int>> parts, double sr) { int len = 0, ch = 1; for (auto& p : parts) { len += std::get<2>(p) - std::get<1>(p); ch = jmax(ch, std::get<0>(p)->b.getNumChannels()); } if (len < 8) return nullptr; Sample::Ptr n = new Sample(); n->sr = sr; n->b.setSize(ch, len); int o = 0;
+        for (auto& p : parts) { auto* s = std::get<0>(p); const int a = std::get<1>(p), l = std::get<2>(p) - a; if (l <= 0) continue; for (int c = 0; c < ch; ++c) n->b.copyFrom(c, o, s->b, jmin(c, s->b.getNumChannels() - 1), a, l); o += l; } return n; }
+    void padReplace(Pad& pd, Sample::Ptr n) { padStop(pd); retire(pd.smp); n->makePeaks(); pd.smp = n; pd.gen = {}; pd.start->set(0); pd.end->set(1); File dir = dataDir().getChildFile("sounds"); dir.createDirectory(); const File f = dir.getChildFile("pad" + String(pd.i + 1) + "_" + String(Time::currentTimeMillis()) + ".wav");
+        if (auto os = f.createOutputStream()) { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(os.get(), n->sr, (unsigned int) n->b.getNumChannels(), 24, {}, 0)); if (w) { os.release(); w->writeFromAudioSampleBuffer(n->b, 0, n->b.getNumSamples()); pd.file = f.getFullPathName(); } } }
+    String padEditOp(Pad& pd, int op) {   // 0 cut, 1 copy, 2 paste, 3 crop; works on the part between the start and end lines
+        if (op == 2) { if (! clip) return "Nothing copied yet"; if (! pd.smp) { Sample::Ptr n = new Sample(); n->b.makeCopyOf(clip->b); n->sr = clip->sr; padReplace(pd, n); if (pd.name.isEmpty()) pd.name = "Pasted"; return {}; }
+            Sample::Ptr c = clip; if (std::abs(c->sr - pd.smp->sr) > 1) { Sample::Ptr r = new Sample(); const double ratio = c->sr / pd.smp->sr; const int len = (int) (c->b.getNumSamples() / ratio); r->sr = pd.smp->sr; r->b.setSize(c->b.getNumChannels(), jmax(8, len)); for (int ch = 0; ch < c->b.getNumChannels(); ++ch) { const float* s = c->b.getReadPointer(ch); float* d = r->b.getWritePointer(ch); for (int i = 0; i < r->b.getNumSamples(); ++i) { const double p = i * ratio; const int k = jmin(c->b.getNumSamples() - 2, (int) p); d[i] = s[k] + (s[k + 1] - s[k]) * (float) (p - k); } } c = r; }
+            const int n = pd.smp->b.getNumSamples(), a = (int) (pd.start->get() * (float) n); auto j = join({ { pd.smp.get(), 0, a }, { c.get(), 0, c->b.getNumSamples() }, { pd.smp.get(), a, n } }, pd.smp->sr); if (j) padReplace(pd, j); return {}; }
+        if (! pd.smp) return "This pad has no sound"; const int n = pd.smp->b.getNumSamples(), a = (int) (pd.start->get() * (float) n), b = jmax(a + 1, (int) (pd.end->get() * (float) n));
+        if (op == 0 || op == 1) { clip = join({ { pd.smp.get(), a, b } }, pd.smp->sr); if (op == 1) return "Copied " + String((b - a) / pd.smp->sr, 2) + " s"; auto j = join({ { pd.smp.get(), 0, a }, { pd.smp.get(), b, n } }, pd.smp->sr); if (! j) return "Nothing would be left"; padReplace(pd, j); return {}; }
+        auto j = join({ { pd.smp.get(), a, b } }, pd.smp->sr); if (! j) return "Nothing would be left"; padReplace(pd, j); return {}; }
     void padClearSound(Pad& pd) { padStop(pd); retire(pd.smp); pd.smp = nullptr; pd.gen = {}; pd.file = {}; for (auto* p : { pd.start, pd.end, pd.fin, pd.fout, pd.rev }) p->set(p->def); }
     void padClear(Pad& pd) { padClearSound(pd); pd.name = {}; pd.vfx = "none"; pd.mode = "oneshot"; pd.cut = true; pd.choke = false; if (pd.run) { actStop(pd); actFinish(pd); } pd.act = emptyAct(); pd.snd = true; applyStack(pd.host, vobj()); for (auto* p : { pd.gain, pd.semi }) p->set(p->def); }
     void padDown(Pad& pd, float vel = 1.0f) {
