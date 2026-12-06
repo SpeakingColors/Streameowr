@@ -110,7 +110,7 @@ public:
     bool gfx = false;
     void findFfmpeg() { locateFfmpeg(); tqIn = available() && probeTq();
        #if JUCE_WINDOWS
-        gfx = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Windows.Graphics.Capture");
+        gfx = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Filter gfxcapture");   // the help names the filter when the build has it, else "Unknown filter"
        #endif
     }
     void locateFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
