@@ -70,6 +70,11 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$iscc" ] || { choco install innosetup -y --no-progress; }
           "$iscc" "//DVersion=$ver" packaging/windows.iss
+      - name: Picture test with the shipped ffmpeg
+        run: |
+          cd stage; code=0; ./Streameowr.exe --picturetest || code=$?
+          if [ -f picturetest.txt ]; then r=$(head -c 600 picturetest.txt); else r="the picture test left no report"; code=1; fi
+          if [ "$code" -eq 0 ]; then echo "::notice::$r"; else echo "::error::$r"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: "Output/*.exe" }
 

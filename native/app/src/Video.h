@@ -102,7 +102,12 @@ public:
     struct Feeder : Thread { Video& v; Feeder(Video& vv) : Thread("video sound"), v(vv) {} void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0]; while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(4); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! v.proc.write(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) wait(50); } } } feeder { *this };
     Video(Engine& en) : Thread("video preview"), e(en) { findFfmpeg(); }
     ~Video() override { stopAll(); camOff(); }
-    void findFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
+    // ffmpeg 9.1 made -thread_queue_size an output-only option, and an input option there stops ffmpeg with "Move this option before the file it belongs to". So ask the found ffmpeg once whether it still takes it on an input.
+    bool tqIn = false;
+    bool probeTq() const { ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc=s=16x16:d=0.1", "-f", "null", "-" }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return false; c.readAllProcessOutput(); return c.waitForProcessToFinish(5000) && c.getExitCode() == 0; }
+    void tq(StringArray& a, const char* n) const { if (tqIn) a.addArray({ "-thread_queue_size", n }); }
+    void findFfmpeg() { locateFfmpeg(); tqIn = available() && probeTq(); }
+    void locateFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
         const File here = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
        #if JUCE_WINDOWS
         for (auto f : { here.getChildFile("ffmpeg.exe") }) if (f.existsAsFile()) { ffmpeg = f; return; } const String path = SystemStats::getEnvironmentVariable("PATH", {}); for (auto& d : StringArray::fromTokens(path, ";", "")) if (File::isAbsolutePath(d) && File(d).getChildFile("ffmpeg.exe").existsAsFile()) { ffmpeg = File(d).getChildFile("ffmpeg.exe"); return; }
@@ -160,7 +165,7 @@ public:
         for (int i = 0; i < 10; ++i) { const File dev("/dev/video" + String(i)); if (! dev.exists() || isLoopbackDevice(dev.getFullPathName())) continue; const String nm = File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().trim(); r.add({ "Camera: " + (nm.isEmpty() ? dev.getFullPathName() : nm) + " (" + String(i) + ")", "cam", dev.getFullPathName() }); }
        #endif
         return r; }
-    void addInput(StringArray& a, const Src& s) const { a.addArray({ "-thread_queue_size", "512" });
+    void addInput(StringArray& a, const Src& s) const { tq(a, "512");
        #if JUCE_WINDOWS
         if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg : String("desktop") });
        #elif JUCE_MAC
@@ -171,13 +176,13 @@ public:
     }
     static String esc(String t) { return t.replace("\\", "/").replace(":", "\\:").replace("'", "").replace("%", "").replace(",", " ").replace(";", " "); }
     StringArray command(const File& recFile) { StringArray a { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "warning", "-y" }; const bool out = recFile != File() || streaming; const int nt = jlimit(1, 4, tracks.size()); int vi = 0;
-        if (out) { a.addArray({ "-thread_queue_size", "1024", "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i", "pipe:0" }); vi = 1; }
+        if (out) { tq(a, "1024"); a.addArray({ "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i", "pipe:0" }); vi = 1; }
         String fc; int idx = vi; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); } else addInput(a, mainSrc);
         fc << "[" << idx << ":v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg]"; String cur = "bg"; ++idx;
         if (pipSrc.kind != "none") { addInput(a, pipSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (corner == 0 || corner == 2) ? "24" : "W-w-24", y = corner < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip];[" << cur << "][pip]overlay=" << x << ":" << y << "[v1]"; cur = "v1"; ++idx; }
         if (thirdSrc.kind != "none") { addInput(a, thirdSrc); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";[" << idx << ":v]scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; ++idx; }
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
-        a.addArray({ "-thread_queue_size", "64", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
+        tq(a, "64"); a.addArray({ "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
         const bool camFile = vcam && camDev.isNotEmpty(), camBig = vcam && ! camFile;   // camFile: Linux, ffmpeg writes to the loopback device itself. camBig: Windows, the app passes big pictures on
         const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0) + (camFile ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (camFile) fc << "[vcamo]"; if (camBig) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
         if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && streaming && recFile != File() ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");

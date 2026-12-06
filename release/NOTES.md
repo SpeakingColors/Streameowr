@@ -1,5 +1,8 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+**Fixed in 0.9.1**
+- Windows: pictures (webcam, screen, windows) would not start and showed "stopped: ... Move this option before the file it belongs to". The ffmpeg that ships with the installer is a newer version that no longer accepts one option the app gave it. The app now asks ffmpeg which kind it is and only gives that option to versions that take it. Checked on Linux with the same new ffmpeg version and with an older one; the Windows build now runs a picture test with the shipped ffmpeg before it is released.
+
 **New in 0.9.0**
 - Windows: the sound of the whole PC, or of one running app, as the source of any input, with no cable and no driver. In ROUTING, COMES FROM: "System sound" or "App: name". System sound leaves out Streameowr's own output, so it cannot feed back. One app alone needs Windows 11 (or Windows 10 build 20348 and later).
 - Linux: CAMERA OUT now works, through a v4l2loopback device. If there is none, the app shows the command to make one, with a COPY button: `sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Streameowr" exclusive_caps=1`
