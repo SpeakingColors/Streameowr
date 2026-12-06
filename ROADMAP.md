@@ -39,3 +39,8 @@ Not done: virtual camera (Windows 11 has MFCreateVirtualCamera, needs a small me
 ## 0.8
 Done: Windows 11 virtual camera (native/vcam, based on VCamSample by Simon Mourier, MIT; frames through %ProgramData%\\Studio 87\\Streameowr\\camera.bin), pad visual effects through a named pipe into ffmpeg, third picture, cable helper, page video side matched.
 Checked and not possible for now: bundling VB-CABLE (its page gives no redistribution terms; needs VB-Audio's agreement), the open source Virtual Audio Driver (its page says it is in beta and needs Windows test signing unless production signed).
+
+## 0.9
+Done: Windows system sound and single app capture without a driver (WASAPI process loopback through ActivateAudioInterfaceAsync, in `native/app/src/ProcWin.cpp` behind `Loopback.h`; system sound is taken with our own process tree excluded, with the classic loopback of the default device as the fallback on older Windows 10); Linux virtual camera through v4l2loopback (found with VIDIOC_QUERYCAP, fed by ffmpeg as yuv420p); macOS ffmpeg help with the Homebrew command.
+Not done: all three are untested on real hardware. Per-app capture on macOS (audio taps) and Linux (PipeWire streams). Virtual camera on macOS.
+Checked and not done: bundling ffmpeg in the macOS installer (the usual static builds are Intel only and state no redistribution terms).

@@ -1,19 +1,18 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
-**New in 0.8.0**
-- Virtual camera on Windows 11: CAMERA OUT makes the program picture show up as a camera named Streameowr in other apps.
-- Visual effects fired by pads on the program picture: confetti, flash, frame jolt, hearts, big text.
-- A third picture, in the opposite corner.
-- One click setup for a virtual cable (Settings, SEND AN OUTPUT TO THE VIRTUAL CABLE).
-- The web page's video side now has the same controls as the app.
+**New in 0.9.0**
+- Windows: the sound of the whole PC, or of one running app, as the source of any input, with no cable and no driver. In ROUTING, COMES FROM: "System sound" or "App: name". System sound leaves out Streameowr's own output, so it cannot feed back. One app alone needs Windows 11 (or Windows 10 build 20348 and later).
+- Linux: CAMERA OUT now works, through a v4l2loopback device. If there is none, the app shows the command to make one, with a COPY button: `sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Streameowr" exclusive_caps=1`
+- macOS: when ffmpeg is missing, the picture side shows how to get it, with a COPY button: open Terminal and run `brew install ffmpeg` (install Homebrew first from https://brew.sh if brew is not found). ffmpeg is also found on your PATH now.
+- Extra devices and captures recover more cleanly after a gap in their sound (a short refill instead of stutter).
 
 **Tested so far**
-- On Linux: recording a screen with text, two sound tracks and a pad effect. The virtual camera component compiles and installs with the Windows installer, but it has not been run on a real Windows 11 machine. Streaming and cameras are not tried on real machines yet.
+- On Linux: the self test (sound engine, the new capture feed with a made-up source, the camera command, recording a screen with a camera branch). Not tested on real machines: the Windows system and app capture (it compiles; it has never run on a real Windows PC), the Linux camera with a real v4l2loopback device, the macOS ffmpeg screen, the Windows 11 virtual camera, streaming and cameras.
 
 **Not in this build**
-- Virtual camera on macOS and Linux. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
+- Virtual camera on macOS. System sound and single apps as inputs on macOS and Linux. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
+- ffmpeg inside the macOS installer: no build was found that is both universal (Intel and Apple Silicon) and comes with clear terms for passing it on, so it is installed with Homebrew instead. On Windows it comes with the installer; on Linux, from your package manager.
 - Installers are not code signed, so Windows and macOS show a warning on first start. See INSTALL.txt.
-- macOS and Linux need ffmpeg installed for the picture side; on Windows it comes with the installer.
 
 **Code signing policy**
 - Not signed yet. We have applied for free code signing provided by SignPath.io, certificate by SignPath Foundation. Full policy: https://github.com/SpeakingColors/Streameowr#code-signing-policy

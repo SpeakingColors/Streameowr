@@ -1,6 +1,6 @@
 # Streameowr manual
 
-Version 0.8. Studio 87, cat suite. Free and open source.
+Version 0.9. Studio 87, cat suite. Free and open source.
 
 ![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
@@ -50,6 +50,14 @@ Usual order, left to right: Gate, EQ, De-Esser, Compressor, OTT, Voice Pitch, Ro
 Press ROUTING. Each input row shows where it comes from and the outputs it feeds. Each output row shows where it is sent.
 
 ![Routing: every input and output in plain rows.](tour/routing.png)
+
+**On Windows: the sound of the PC, or of one app, with no cable and no driver.** In the COMES FROM list of any input you will also find:
+- **System sound**: everything the PC plays (a game, a browser, music), without Streameowr's own sound, so the mix cannot feed back into itself.
+- **App: name**: the sound of one running app only, for example `App: spotify` or `App: chrome`. The list shows the apps that are making sound right now. If the app is closed, the channel shows "waiting for it" and picks the app up again when it is back.
+
+This uses what Windows itself offers (WASAPI loopback), so nothing has to be installed. One app alone, and system sound without Streameowr's own output, need Windows 11 (or Windows 10 build 20348 and later). On older Windows 10, System sound still works but records the whole default output device, Streameowr's own sound included: do not send that channel back to the same speakers. If two copies of the same app run at once, the one that is playing sound is taken. These choices do not exist on macOS and Linux.
+
+**Example: game and music on their own faders.** Channel "Game": COMES FROM `App:` your game. Channel "Music": COMES FROM `App: spotify`. Each has its own fader, effects and outputs.
 
 **Example: record your voice and the game on separate tracks.** Mic feeds "Mic Only", Game feeds "Game Only", both feed "Stream Mix". In your recording app, pick those three as audio sources, one track each.
 **Example: friends on Xbox hear your processed mic and your pads.** Mic and SFX feed "Xbox Send", which goes to the second output of the sound card, then by cable to the controller's headset jack.
@@ -105,14 +113,28 @@ Press VIDEO to open the picture side.
 - **RECORD** saves to your Videos folder, in a folder named Streameowr.
 - **GO LIVE** streams to the address in STREAM SETUP.
 - **THIRD PICTURE** (in the main picture panel): one more camera or window, in the opposite corner.
-- **CAMERA OUT** (Windows 11): other apps such as Discord, Zoom or a browser can pick a camera named Streameowr and get the program picture.
+- **CAMERA OUT** (Windows 11 and Linux): other apps such as Discord, Zoom or a browser can pick a camera named Streameowr and get the program picture. On Linux, see "CAMERA OUT on Linux" below.
 - **Visual effects**: right click a pad, Visual effect on the picture. Confetti, flash, frame jolt, hearts, or the pad's name in big letters, shown on the program picture when the pad is hit.
 - FULL SCREEN and DETACH show the program picture in its own window.
 
 **Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
 **Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP: `rtmp://live.twitch.tv/app/` followed by your key. Pick the pictures, then GO LIVE.
 
-Pictures are handled by ffmpeg. On Windows it is installed with the app. On macOS and Linux, install ffmpeg yourself (Homebrew, or your package manager). On Linux with Wayland, screen capture only sees windows that run through X11.
+Pictures are handled by ffmpeg, a free program. On Windows it is installed with the app. On Linux, install the package named ffmpeg with your package manager. On Linux with Wayland, screen capture only sees windows that run through X11.
+
+**ffmpeg on a Mac.** The Mac installer does not contain ffmpeg. Install it once with Homebrew:
+1. Open the Terminal app.
+2. Paste `brew install ffmpeg` and press Return.
+3. If the Terminal answers that brew is not found, install Homebrew first from https://brew.sh (one command, shown on that page), then do step 2 again.
+4. In Streameowr, press VIDEO. If it still says ffmpeg was not found, press that button, then CHECK AGAIN.
+
+The app looks in `/opt/homebrew/bin`, `/usr/local/bin` and the folders on your PATH. When ffmpeg is missing, the picture side shows a button, FFMPEG WAS NOT FOUND: HOW TO GET IT, with the same command and a COPY button.
+
+**CAMERA OUT on Linux.** Linux has no built-in virtual camera, so Streameowr sends the program picture to a v4l2loopback device, a kernel module that makes a camera other apps can open. Press CAMERA OUT. If no such device exists yet, the app shows this command with a COPY button; paste it in a terminal:
+
+`sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Streameowr" exclusive_caps=1`
+
+Then press TRY AGAIN. The camera is named Streameowr and lives at `/dev/video10` until the computer restarts; run the command again after a restart. Bazzite, Aurora and Bluefin normally ship the v4l2loopback module already, so the command is all you need. Other Fedora Atomic desktops (Silverblue, Kinoite) do not ship it: it comes from RPM Fusion (package v4l2loopback) and has to be layered with rpm-ostree. On other distributions, install v4l2loopback first (the package is often named v4l2loopback-dkms). The picture is sent as 1280 x 720, 30 pictures a second.
 
 ## 10. Detach, themes, scenes
 - DETACH lifts the pads into their own window, for another monitor. Right click VIDEO for the video in its own window. Close that window, or use BRING EVERYTHING BACK in Settings, to put them back.
@@ -125,9 +147,12 @@ Pictures are handled by ffmpeg. On Windows it is installed with the app. On macO
 - For another app to hear a Streameowr mix as its microphone, Windows and macOS need a virtual cable. Settings has GET VB-CABLE (or BLACKHOLE on a Mac) and, once it is installed, SEND AN OUTPUT TO THE VIRTUAL CABLE: pick the mix, and it is connected. In the other app choose the cable as the microphone (for VB-CABLE: CABLE Output).
 - On Linux, send an output to "Streameowr virtual output"; other apps can record from it.
 
+- On Windows, to bring the sound of the PC or of one app into Streameowr you need no cable at all: see System sound and App in Routing.
+
 ## 11b. Not in this version yet
-- The virtual camera on macOS and Linux.
-- A virtual audio cable built into the app on Windows and macOS.
+- The virtual camera on macOS.
+- System sound and single apps as inputs on macOS and Linux.
+- A virtual audio cable built into the app on Windows and macOS, for sending a mix to other apps.
 
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.

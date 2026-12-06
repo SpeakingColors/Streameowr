@@ -8,18 +8,28 @@ WINDOWS
   To send a mix to OBS, Discord or a DAW you need a virtual cable. VB-CABLE (vb-audio.com/Cable) is the usual free one.
   Install it, then in Streameowr: SETTINGS, MORE OUTPUTS, click "CABLE Input". In ROUTING send an output to it.
   In OBS or Discord pick "CABLE Output" as the microphone or audio input.
+  To bring the sound of the PC or of one app INTO Streameowr you need no cable: in ROUTING, COMES FROM, pick
+  "System sound" or "App: name" (one app alone needs Windows 11).
 
 macOS
   Open macos\Streameowr-macOS.pkg. If macOS says it cannot check the developer: right click the file, Open, Open.
   The app goes to Applications, next to "Uninstall Streameowr".
   For a virtual cable use BlackHole (existential.audio/blackhole).
-  For pictures, recording and streaming, install ffmpeg (for example with Homebrew: brew install ffmpeg).
+  Pictures, recording and streaming need ffmpeg, which is not inside the Mac installer. Install it once:
+    1. Open the Terminal app.
+    2. Paste this and press Return:   brew install ffmpeg
+    3. If the Terminal answers that brew is not found, install Homebrew first from https://brew.sh, then repeat step 2.
+  The app also shows this command, with a COPY button, when ffmpeg is missing (VIDEO, FFMPEG WAS NOT FOUND).
 
 LINUX
   Unpack linux\Streameowr-linux.tar.gz anywhere and start the file "Streameowr" inside.
   Optional menu entry: copy streameowr.desktop to ~/.local/share/applications and streameowr.png to ~/.local/share/icons,
   and put the Streameowr file somewhere on your PATH (for example ~/.local/bin).
   For pictures, recording and streaming, install ffmpeg with your package manager.
+  CAMERA OUT (the program picture as a camera in other apps) needs a v4l2loopback device. Make one with:
+    sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Streameowr" exclusive_caps=1
+  Bazzite, Aurora and Bluefin normally ship that module already. Other Fedora Atomic desktops need the v4l2loopback
+  package from RPM Fusion layered with rpm-ostree; other distributions need v4l2loopback installed (often v4l2loopback-dkms).
 
 YOUR FILES
   Scenes and settings are kept in:
