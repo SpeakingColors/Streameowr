@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Dsp.h"
+#include "Loopback.h"
 #include "BinaryData.h"
 #include <unordered_map>
 namespace smw {
@@ -54,15 +55,23 @@ struct Pad { int i = 0; String name, gen, mode = "oneshot", vfx = "none", file; 
     struct Run { double t0 = 0, endAt = 0; bool ending = false; Array<Host*> hs; Array<var> saved; Array<bool> done; std::vector<Ramp> ramps; }; std::unique_ptr<Run> run; };
 
 struct ExtraIO : AudioIODeviceCallback {
-    String name; bool input = true; std::unique_ptr<AudioIODevice> dev; AbstractFifo fifo { 65536 }; AudioBuffer<float> ring { XCH, 65536 }, bus, scratch { XCH, 40000 }; double pos = 0, devSr = 48000, mainSr = 48000; int nch = 2; std::atomic<bool> ok { false };
+    String name; bool input = true; std::unique_ptr<AudioIODevice> dev; AbstractFifo fifo { 65536 }; AudioBuffer<float> ring { XCH, 65536 }, bus, scratch { XCH, 40000 }; double pos = 0, devSr = 48000, mainSr = 48000; int nch = 2; std::atomic<bool> ok { false }; bool primed = false;
     StringArray chNames;
+    // A capture that is not a sound card (Windows: system sound, or one app). The audio thread fetches its frames itself, without locks.
+    bool loop = false; void* cap = nullptr; int (*capPull)(void*, float*, int) noexcept = nullptr; double (*capRate)(void*) noexcept = nullptr; std::vector<float> capTmp = std::vector<float>(4096 * 2);
+    void feed() noexcept { if (! capPull) return; const double r = capRate ? capRate(cap) : 48000.0; if (r > 1000.0) devSr = r;
+        for (int round = 0; round < 16; ++round) { const int room = std::min(4096, fifo.getFreeSpace()); if (room <= 0) return; const int got = capPull(cap, capTmp.data(), room); if (got <= 0) return; int s1, n1, s2, n2; fifo.prepareToWrite(got, s1, n1, s2, n2);
+            for (int i = 0; i < n1 + n2; ++i) { const int k = i < n1 ? s1 + i : s2 + (i - n1); ring.setSample(0, k, capTmp[(size_t) i * 2]); ring.setSample(1, k, capTmp[(size_t) i * 2 + 1]); }
+            for (int c = 2; c < XCH; ++c) { if (n1) ring.clear(c, s1, n1); if (n2) ring.clear(c, s2, n2); } fifo.finishedWrite(n1 + n2); } }
     void push(const float* const* src, int numCh, int n) noexcept { if (fifo.getFreeSpace() < n) return; int s1, n1, s2, n2; fifo.prepareToWrite(n, s1, n1, s2, n2);
         for (int c = 0; c < XCH; ++c) { const float* s = c < numCh ? src[c] : nullptr; if (s) { if (n1) ring.copyFrom(c, s1, s, n1); if (n2) ring.copyFrom(c, s2, s + n1, n2); } else { if (n1) ring.clear(c, s1, n1); if (n2) ring.clear(c, s2, n2); } } fifo.finishedWrite(n1 + n2); }
     // reads n frames at the caller's rate from the ring, which runs at srcSr; small speed changes keep the two clocks together
     void pull(float* const* dst, int numCh, int n, double srcSr, double dstSr) noexcept {
         const int have = fifo.getNumReady(), target = (int) (srcSr * 0.04); double step = srcSr / dstSr; if (have > target * 2) step *= 1.003; else if (have < target / 2) step *= 0.997;
         if (have > (int) (srcSr * 0.3)) { int s1, n1, s2, n2; const int drop = have - target; fifo.prepareToRead(drop, s1, n1, s2, n2); fifo.finishedRead(n1 + n2); }
-        const int need = (int) (pos + step * n) + 2; if (fifo.getNumReady() < need || need > scratch.getNumSamples()) { for (int c = 0; c < numCh; ++c) if (dst[c]) FloatVectorOperations::clear(dst[c], n); return; }
+        // after running dry, wait until a small reserve is back instead of stuttering on every late packet
+        if (! primed) { if (fifo.getNumReady() < target + (int) (step * n)) { for (int c = 0; c < numCh; ++c) if (dst[c]) FloatVectorOperations::clear(dst[c], n); return; } primed = true; }
+        const int need = (int) (pos + step * n) + 2; if (fifo.getNumReady() < need || need > scratch.getNumSamples()) { primed = false; for (int c = 0; c < numCh; ++c) if (dst[c]) FloatVectorOperations::clear(dst[c], n); return; }
         int s1, n1, s2, n2; fifo.prepareToRead(need, s1, n1, s2, n2); for (int c = 0; c < XCH; ++c) { scratch.copyFrom(c, 0, ring, c, s1, n1); if (n2) scratch.copyFrom(c, n1, ring, c, s2, n2); }
         for (int c = 0; c < numCh; ++c) { if (! dst[c]) continue; const float* s = scratch.getReadPointer(jmin(c, XCH - 1)); double p = pos; for (int i = 0; i < n; ++i) { const int k = (int) p; const float f = (float) (p - k); dst[c][i] = s[k] + (s[k + 1] - s[k]) * f; p += step; } }
         const double e = pos + step * n; const int used = (int) e; pos = e - used; int a1, m1, a2, m2; fifo.prepareToRead(used, a1, m1, a2, m2); fifo.finishedRead(m1 + m2);
@@ -98,7 +107,7 @@ public:
     var userFxp = vobj(), userStk = vobj();
 
     Engine() { for (auto& a : xio) a = nullptr; mpk[0] = mpk[1] = 0; fmt.registerBasicFormats(); build(); }
-    ~Engine() override { stopTimer(); dm.removeAudioCallback(this); for (auto* m : midiIns) m->stop(); for (auto* x : extras) if (x->dev) { x->dev->stop(); x->dev->close(); } }
+    ~Engine() override { stopTimer(); dm.removeAudioCallback(this); for (auto* m : midiIns) m->stop(); for (auto& a : xio) a = nullptr; for (auto* x : extras) { if (x->dev) { x->dev->stop(); x->dev->close(); } if (x->cap && loopStop) loopStop(x->cap); x->cap = nullptr; } }
 
     Param* add(const String& id, const String& label, float mn, float mx, float def, const String& unit = {}, bool lg = false, bool tog = false, bool trig = false) {
         auto* p = params.add(new Param()); p->id = id; p->label = label; p->mn = mn; p->mx = mx; p->def = def; p->unit = unit; p->log = lg; p->tog = tog; p->trig = trig; p->v = def; pmap[id.toStdString()] = p; return p; }
@@ -146,28 +155,43 @@ public:
     void refreshMidi() { for (auto* m : midiIns) m->stop(); midiIns.clear(); StringArray names; for (auto& d : MidiInput::getAvailableDevices()) if (auto m = MidiInput::openDevice(d.identifier, this)) { m->start(); names.add(d.name); midiIns.add(m.release()); } midiName = names.isEmpty() ? String("no device yet") : names.joinIntoString(", "); }
     struct Choice { String key, label; };
     bool virtAvail = false;
-    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) c.add({ "pads", "Sound pads" }); else if (virtAvail) c.add({ "virt", "Streameowr virtual output (other apps can pick it)" });
+    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) { c.add({ "pads", "Sound pads" }); if (loopOk) { c.add({ "sys", "System sound (everything this PC plays)" }); for (auto& a : loopApps()) c.add({ "app:" + a, "App: " + appName(a) }); for (auto* x : extras) if (x->loop && x->name.startsWith("app:") && ! loopApps().contains(x->name.substring(4))) c.add({ x->name, "App: " + appName(x->name.substring(4)) + " (not playing now)" }); } } else if (virtAvail) c.add({ "virt", "Streameowr virtual output (other apps can pick it)" });
         if (auto* d = dm.getCurrentAudioDevice()) { auto names = input ? d->getInputChannelNames() : d->getOutputChannelNames(); auto act = input ? d->getActiveInputChannels() : d->getActiveOutputChannels(); StringArray an; for (int i = 0; i < names.size(); ++i) if (act[i]) an.add(names[i]);
             for (int i = 0; i + 1 < an.size(); i += 2) c.add({ "main:" + String(i) + ":" + String(i + 1), d->getName() + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" });
             for (int i = 0; i < an.size(); ++i) c.add({ "main:" + String(i) + ":-1", d->getName() + ": " + String(i + 1) + " (" + an[i] + ")" }); }
-        for (auto* x : extras) if (x->input == input) { for (int i = 0; i + 1 < x->nch; i += 2) c.add({ "x:" + x->name + ":" + String(i) + ":" + String(i + 1), x->name + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" }); for (int i = 0; i < x->nch; ++i) c.add({ "x:" + x->name + ":" + String(i) + ":-1", x->name + ": " + String(i + 1) }); }
+        for (auto* x : extras) if (x->input == input && ! x->loop) { for (int i = 0; i + 1 < x->nch; i += 2) c.add({ "x:" + x->name + ":" + String(i) + ":" + String(i + 1), x->name + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" }); for (int i = 0; i < x->nch; ++i) c.add({ "x:" + x->name + ":" + String(i) + ":-1", x->name + ": " + String(i + 1) }); }
         return c; }
-    String labelFor(const String& key, bool input) { for (auto& c : choices(input)) if (c.key == key) return c.label; if (key == "none") return String(input ? "Nothing" : "Not connected"); if (key.startsWith("main:")) return "Sound card " + String(input ? "input " : "output ") + String(key.fromFirstOccurrenceOf(":", false, false).getIntValue() + 1) + " (not open)"; return key.substring(2).upToLastOccurrenceOf(":", false, false).upToLastOccurrenceOf(":", false, false) + " (not open)"; }
-    void setIo(Io& io, const String& key) { io.key = key; resolve(io); }
+    // ---------- system sound and single apps (Windows): captured without a driver, see Loopback.h ----------
+    bool loopOk = smwLoopSupported(); void* (*loopStart)(const char*) = smwLoopStart; void (*loopStop)(void*) = smwLoopStop; int (*loopPull)(void*, float*, int) noexcept = smwLoopPull; double (*loopRate)(void*) noexcept = smwLoopRate; int (*loopState)(void*) noexcept = smwLoopState;
+    StringArray appCache; uint32 appCacheT = 0;
+    static bool isLoopKey(const String& k) { return k == "sys" || (k.startsWith("app:") && k.length() > 4); }
+    static String appName(const String& exe) { return exe.endsWithIgnoreCase(".exe") ? exe.dropLastCharacters(4) : exe; }
+    const StringArray& loopApps() { const uint32 now = Time::getMillisecondCounter(); if (appCacheT == 0 || now - appCacheT > 2000) { appCacheT = jmax((uint32) 1, now); appCache.clear(); for (auto& a : smwLoopApps()) appCache.add(String::fromUTF8(a.c_str())); } return appCache; }
+    int loopIndex(const String& key) const { for (int i = 0; i < extras.size(); ++i) if (extras[i]->loop && extras[i]->name == key) return i; return -1; }
+    int addLoop(const String& key) { if (! loopOk || ! loopStart || extras.size() >= MAXX) return -1; auto* x = new ExtraIO(); x->name = key; x->input = true; x->loop = true; x->nch = 2; x->mainSr = sr; x->bus.setSize(XCH, 8192); x->bus.clear(); x->capPull = loopPull; x->capRate = loopRate;
+        x->cap = loopStart(key == "sys" ? "" : key.substring(4).toRawUTF8()); if (! x->cap) { delete x; return -1; } x->ok = true; extras.add(x); xio[extras.size() - 1] = x; return extras.size() - 1; }
+    // closes the captures no input uses any more; true if the list of devices changed
+    bool pruneLoops() { bool any = false; for (int i = extras.size(); --i >= 0;) { auto* x = extras[i]; if (! x->loop) continue; bool used = false; for (auto& s : ins) used = used || s.io.key == x->name; if (used) continue;
+            if (! any) { for (auto& a : xio) a = nullptr; Thread::sleep(60); } any = true; if (x->cap && loopStop) loopStop(x->cap); x->cap = nullptr; extras.remove(i); }
+        if (any) for (int k = 0; k < extras.size(); ++k) xio[k] = extras[k]; return any; }
+    String loopLabel(const String& key) { const String base = key == "sys" ? String("System sound") : "App: " + appName(key.substring(4)); if (! loopOk) return base + " (Windows only)"; const int i = loopIndex(key); if (i < 0) return base + " (not open)"; const int st = loopState ? loopState(extras[i]->cap) : 1;
+        if (key == "sys") return st == 2 ? base + " (with Streameowr's own sound)" : base; return st == 1 ? base : st == 3 ? base + " (needs Windows 11)" : base + " (waiting for it)"; }
+    String labelFor(const String& key, bool input) { if (input && isLoopKey(key)) return loopLabel(key); for (auto& c : choices(input)) if (c.key == key) return c.label; if (key == "none") return String(input ? "Nothing" : "Not connected"); if (key.startsWith("main:")) return "Sound card " + String(input ? "input " : "output ") + String(key.fromFirstOccurrenceOf(":", false, false).getIntValue() + 1) + " (not open)"; return key.substring(2).upToLastOccurrenceOf(":", false, false).upToLastOccurrenceOf(":", false, false) + " (not open)"; }
+    void setIo(Io& io, const String& key) { const bool wasLoop = isLoopKey(io.key); io.key = key; resolve(io); if (wasLoop && pruneLoops()) resolveAll(); }
     void resolve(Io& io) { const String k = io.key; int kind = 0, dev = 0, a = 0, b = -1;
-        if (k == "pads") kind = 3; else if (k.startsWith("main:")) { auto t = StringArray::fromTokens(k, ":", ""); kind = 1; a = t[1].getIntValue(); b = t[2].getIntValue(); }
+        if (k == "pads") kind = 3; else if (isLoopKey(k)) { int i = loopIndex(k); if (i < 0 && &io >= &ins[0].io && &io <= &ins[MAXCH - 1].io) i = addLoop(k); if (i >= 0) { kind = 2; dev = i; a = 0; b = 1; } } else if (k.startsWith("main:")) { auto t = StringArray::fromTokens(k, ":", ""); kind = 1; a = t[1].getIntValue(); b = t[2].getIntValue(); }
         else if (k.startsWith("x:")) { const String rest = k.substring(2); b = rest.fromLastOccurrenceOf(":", false, false).getIntValue(); const String r2 = rest.upToLastOccurrenceOf(":", false, false); a = r2.fromLastOccurrenceOf(":", false, false).getIntValue(); const String nm = r2.upToLastOccurrenceOf(":", false, false);
-            for (int i = 0; i < extras.size(); ++i) if (extras[i]->name == nm) { kind = 2; dev = i; } }
+            for (int i = 0; i < extras.size(); ++i) if (extras[i]->name == nm && ! extras[i]->loop) { kind = 2; dev = i; } }
         io.kind = 0; io.dev = dev; io.a = a; io.b = b; io.kind = kind; }
-    void resolveAll() { for (auto& s : ins) resolve(s.io); for (auto& s : outs) resolve(s.io); }
+    void resolveAll() { for (int pass = 0; pass < 2; ++pass) { for (auto& s : ins) resolve(s.io); for (auto& s : outs) resolve(s.io); if (! pruneLoops()) break; } }
     StringArray extraCandidates(bool input) { StringArray r; if (auto* t = dm.getCurrentDeviceTypeObject()) { t->scanForDevices(); r = t->getDeviceNames(input); } if (auto* d = dm.getCurrentAudioDevice()) r.removeString(d->getName()); return r; }
-    bool hasExtra(const String& nm, bool input) { for (auto* x : extras) if (x->name == nm && x->input == input) return true; return false; }
+    bool hasExtra(const String& nm, bool input) { for (auto* x : extras) if (x->name == nm && x->input == input && ! x->loop) return true; return false; }
     String addExtra(const String& nm, bool input) { if (hasExtra(nm, input)) return {}; if (extras.size() >= MAXX) return "Too many extra devices"; auto* t = dm.getCurrentDeviceTypeObject(); if (! t) return "No audio system";
         std::unique_ptr<AudioIODevice> d(t->createDevice(input ? String() : nm, input ? nm : String())); if (! d) return "Could not open " + nm;
         auto* x = new ExtraIO(); x->name = nm; x->input = input; x->mainSr = sr; auto names = input ? d->getInputChannelNames() : d->getOutputChannelNames(); x->nch = jlimit(1, XCH, names.size()); x->chNames = names; BigInteger ch; ch.setRange(0, x->nch, true);
         auto rates = d->getAvailableSampleRates(); const double want = rates.contains(sr) ? sr : (rates.isEmpty() ? sr : rates[0]); const String err = d->open(input ? ch : BigInteger(), input ? BigInteger() : ch, want, d->getDefaultBufferSize());
         if (err.isNotEmpty()) { delete x; return err; } x->bus.setSize(XCH, 8192); x->dev = std::move(d); extras.add(x); x->dev->start(x); xio[extras.size() - 1] = x; resolveAll(); return {}; }
-    void removeExtra(const String& nm, bool input) { for (int i = 0; i < extras.size(); ++i) if (extras[i]->name == nm && extras[i]->input == input) { for (auto& a : xio) a = nullptr; Thread::sleep(60); extras[i]->dev->stop(); extras[i]->dev->close(); extras.remove(i); for (int k = 0; k < extras.size(); ++k) xio[k] = extras[k]; resolveAll(); return; } }
+    void removeExtra(const String& nm, bool input) { for (int i = 0; i < extras.size(); ++i) if (extras[i]->name == nm && extras[i]->input == input && ! extras[i]->loop) { for (auto& a : xio) a = nullptr; Thread::sleep(60); extras[i]->dev->stop(); extras[i]->dev->close(); extras.remove(i); for (int k = 0; k < extras.size(); ++k) xio[k] = extras[k]; resolveAll(); return; } }
 
     void audioDeviceAboutToStart(AudioIODevice* d) override { prepare(d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); MessageManager::callAsync([this] { resolveAll(); if (onChange) onChange(); }); }
     void prepare(double rate, int blk) { sr = rate; block = jmax(64, blk); const int mb = jmax(block, 8192);
@@ -221,7 +245,7 @@ public:
         if (n > master.getNumSamples() || master.getNumSamples() == 0) return; runCmds();
         if (! audioOn.load()) { wantReset = true; for (auto& v : voices) v.on = false; return; }
         if (wantReset.exchange(false)) { for (auto* s : { ins, outs }) for (int i = 0; i < MAXCH; ++i) for (auto& x : s[i].host.s) x.was = false; for (auto& p : pads) for (auto& x : p.host.s) x.was = false; mlim.reset(); }
-        ExtraIO* xs[MAXX]; for (int i = 0; i < MAXX; ++i) { xs[i] = xio[i].load(); if (auto* x = xs[i]) { if (x->bus.getNumSamples() < n) { xs[i] = nullptr; continue; } if (x->input) { float* d[XCH]; for (int c = 0; c < XCH; ++c) d[c] = x->bus.getWritePointer(c); x->pull(d, XCH, n, x->devSr, sr); } else x->bus.clear(0, n); } }
+        ExtraIO* xs[MAXX]; for (int i = 0; i < MAXX; ++i) { xs[i] = xio[i].load(); if (auto* x = xs[i]) { if (x->bus.getNumSamples() < n) { xs[i] = nullptr; continue; } if (x->input) { if (x->loop) x->feed(); float* d[XCH]; for (int c = 0; c < XCH; ++c) d[c] = x->bus.getWritePointer(c); x->pull(d, XCH, n, x->devSr, sr); } else x->bus.clear(0, n); } }
         renderPads(n);
         const int ni = nIn.load(), no = nOut.load(); bool anySolo = false; for (int i = 0; i < ni; ++i) anySolo = anySolo || ins[i].solo->get() > 0.5f;
         for (int j = 0; j < no; ++j) outs[j].buf.clear(0, n);
