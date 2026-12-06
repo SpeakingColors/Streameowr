@@ -14,3 +14,6 @@ Test build of the Streameowr app for Windows, macOS and Linux.
 - Virtual camera on macOS and Linux. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
 - Installers are not code signed, so Windows and macOS show a warning on first start. See INSTALL.txt.
 - macOS and Linux need ffmpeg installed for the picture side; on Windows it comes with the installer.
+
+**Code signing policy**
+- Not signed yet. We have applied for free code signing provided by SignPath.io, certificate by SignPath Foundation. Full policy: https://github.com/SpeakingColors/Streameowr#code-signing-policy

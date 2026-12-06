@@ -25,6 +25,12 @@ Build the page: `python3 ui/build.py path/to/cat-ui/assets/wood/cat-wood.css`
 
 Collects nothing. Never goes online.
 
+## Code signing policy
+- Windows installers: we have applied for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Until that is approved, the installers are not signed.
+- Only files built by this repo's GitHub Actions release workflow, from the source in this repo, are released.
+- Team roles: committers, reviewers and approvers: [SpeakingColors](https://github.com/SpeakingColors) (owner).
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only network use is the update check you start yourself, and the stream you send when you press GO LIVE.
+
 ## Licence
 
 AGPL-3.0-or-later. Forks are welcome and on their own: this repo takes no pull requests or issues.
