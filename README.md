@@ -29,7 +29,7 @@ Collects nothing. Never goes online.
 - Windows installers: we have applied for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Until that is approved, the installers are not signed.
 - Only files built by this repo's GitHub Actions release workflow, from the source in this repo, are released.
 - Team roles: committers, reviewers and approvers: [SpeakingColors](https://github.com/SpeakingColors) (owner).
-- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only network use is the update check you start yourself, and the stream you send when you press GO LIVE.
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only network use is the update check (it reads one small file from this repo's GitHub releases at start, sends nothing about you, and can be turned off in Settings) and the stream you send when you press GO LIVE.
 
 ## Licence
 
