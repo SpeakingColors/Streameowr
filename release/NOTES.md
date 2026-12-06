@@ -1,4 +1,9 @@
-Third test build of the Streameowr app for Windows, macOS and Linux.
+Test build of the Streameowr app for Windows, macOS and Linux.
+
+**Fixed in 0.7.1 (from the first test on a Mac)**
+- The window always fits the screen it is on, and no longer moves when the theme changes.
+- No microphone is connected at first start any more, so speakers next to an open mic cannot howl. Click a channel name to pick where its sound comes from.
+- Buttons that rebuild the window or reopen a dialog (settings, themes, channel counts) now always respond.
 
 **New in 0.7.0**
 - Pictures: capture the whole screen, one window, a camera or a capture card; a second picture in a corner; text on screen.

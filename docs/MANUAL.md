@@ -1,6 +1,6 @@
 # Streameowr manual
 
-Version 0.7. Studio 87, cat suite. Free and open source.
+Version 0.7.1. Studio 87, cat suite. Free and open source.
 
 ![The main window: inputs on top with the effects of Mic open, outputs under them, sound pads at the bottom, display and master on the right.](tour/main.png)
 
@@ -16,7 +16,8 @@ Version 0.7. Studio 87, cat suite. Free and open source.
 1. Press SETTINGS. Under SOUND CARD pick your audio interface for Output and Input, and tick the channels you use.
 2. MASTER PLAYS ON: choose the outputs your headphones or speakers are on.
 3. To feed OBS, Discord or a DAW, install a virtual cable (VB-CABLE on Windows, BlackHole on macOS), then click it under MORE OUTPUTS.
-4. Press ROUTING and pick, for each input, where its sound comes from, and for each output, where it is sent.
+4. Click a channel name, or press ROUTING, and pick for each input where its sound comes from, and for each output where it is sent. Nothing is connected until you pick it.
+5. **Using speakers and a microphone in the same room?** Keep the Mic out of the mix you listen to, or use headphones, or it will howl.
 
 ![Settings: sound card on the left, extra devices, look and updates on the right.](tour/settings.png)
 
@@ -25,7 +26,7 @@ Version 0.7. Studio 87, cat suite. Free and open source.
 |---|---|
 | GAIN | How hot the signal comes in. Double click for 0 dB. |
 | HIGH, MID, LOW | Quick tone, like a DJ mixer. |
-| Name | Double click to rename. |
+| Name | Click to choose where the sound comes from (inputs) or goes to (outputs), or to rename. |
 | Pan slider | Left to right. Double click for the centre. |
 | Fader and meter | Level in dB. Blue is safe, purple is hot, pink is clipping. |
 | M | Mute. |

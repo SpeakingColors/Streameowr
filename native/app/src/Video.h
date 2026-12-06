@@ -1,31 +1,27 @@
 // Streameowr picture desk: ffmpeg does the capturing, mixing of pictures, recording and streaming; the app feeds it sound.
 #pragma once
 #include "Engine.h"
-#if JUCE_WINDOWS
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #include <windows.h>
-#else
+#if ! JUCE_WINDOWS
  #include <unistd.h>
  #include <signal.h>
  #include <fcntl.h>
  #include <sys/wait.h>
 #endif
 namespace smw {
+#if JUCE_WINDOWS
+// implemented in ProcWin.cpp, the only file that includes windows.h
+void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles();
+#endif
 // A child process with its input and output as pipes, and its messages written to a log file.
 struct Proc {
    #if JUCE_WINDOWS
-    HANDLE hProc = nullptr, hIn = nullptr, hOut = nullptr;
+    void* hProc = nullptr; void* hIn = nullptr; void* hOut = nullptr;
     static String quote(const String& a) { return "\"" + a.replace("\"", "\\\"") + "\""; }
-    bool start(const StringArray& args, const File& log) { stop(); SECURITY_ATTRIBUTES sa { sizeof(sa), nullptr, TRUE }; HANDLE inR = nullptr, inW = nullptr, outR = nullptr, outW = nullptr; if (! CreatePipe(&inR, &inW, &sa, 1 << 20) || ! CreatePipe(&outR, &outW, &sa, 1 << 20)) return false; SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
-        HANDLE hLog = CreateFileW(log.getFullPathName().toWideCharPointer(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); STARTUPINFOW si {}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = inR; si.hStdOutput = outW; si.hStdError = hLog; PROCESS_INFORMATION pi {};
-        String cmd; for (auto& a : args) cmd << quote(a) << " "; std::wstring w = cmd.toWideCharPointer(); const BOOL ok = CreateProcessW(nullptr, w.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); CloseHandle(inR); CloseHandle(outW); if (hLog != INVALID_HANDLE_VALUE) CloseHandle(hLog);
-        if (! ok) { CloseHandle(inW); CloseHandle(outR); return false; } CloseHandle(pi.hThread); hProc = pi.hProcess; hIn = inW; hOut = outR; return true; }
-    bool write(const void* d, size_t n) { if (! hIn) return false; DWORD w = 0; const char* p = (const char*) d; while (n > 0) { if (! WriteFile(hIn, p, (DWORD) n, &w, nullptr)) return false; p += w; n -= w; } return true; }
-    int read(void* d, int n) { if (! hOut) return -1; DWORD r = 0; return ReadFile(hOut, d, (DWORD) n, &r, nullptr) ? (int) r : -1; }
-    bool running() const { return hProc && WaitForSingleObject(hProc, 0) == WAIT_TIMEOUT; }
-    void stop() { if (hIn) { CloseHandle(hIn); hIn = nullptr; } if (hProc) { if (WaitForSingleObject(hProc, 1500) == WAIT_TIMEOUT) TerminateProcess(hProc, 0); CloseHandle(hProc); hProc = nullptr; } if (hOut) { CloseHandle(hOut); hOut = nullptr; } }
+    bool start(const StringArray& args, const File& log) { stop(); String cmd; for (auto& a : args) cmd << quote(a) << " "; hProc = smwProcStart(cmd, log.getFullPathName(), &hIn, &hOut); return hProc != nullptr; }
+    bool write(const void* d, size_t n) { return hIn && smwWrite(hIn, d, n); }
+    int read(void* d, int n) { return hOut ? smwRead(hOut, d, n) : -1; }
+    bool running() const { return hProc && smwRunning(hProc); }
+    void stop() { if (hIn) { smwClose(hIn); hIn = nullptr; } if (hProc) { smwStopProc(hProc); hProc = nullptr; } if (hOut) { smwClose(hOut); hOut = nullptr; } }
    #else
     pid_t pid = -1; int fdIn = -1, fdOut = -1;
     bool start(const StringArray& args, const File& log) { stop(); ::signal(SIGPIPE, SIG_IGN); int in[2], out[2]; if (::pipe(in) != 0 || ::pipe(out) != 0) return false; std::vector<std::string> keep; for (auto& a : args) keep.push_back(a.toStdString()); std::vector<char*> av; for (auto& k : keep) av.push_back(k.data()); av.push_back(nullptr); const std::string lg = log.getFullPathName().toStdString();
@@ -77,7 +73,7 @@ public:
     Array<Src> sources() { Array<Src> r; r.add({ "No picture", "none", {} }); if (! available()) return r;
        #if JUCE_WINDOWS
         r.add({ "Whole screen", "screen", "desktop" });
-        struct Ctx { Array<Src>* r; }; Ctx cx { &r }; EnumWindows([] (HWND h, LPARAM lp) -> BOOL { if (! IsWindowVisible(h) || GetWindow(h, GW_OWNER) != nullptr) return TRUE; wchar_t t[256]; if (GetWindowTextW(h, t, 256) <= 0) return TRUE; const String s(t); if (s == "Streameowr" || s == "Program Manager") return TRUE; ((Ctx*) lp)->r->add({ "Window: " + s.substring(0, 48), "window", s }); return TRUE; }, (LPARAM) &cx);
+        for (auto& s : smwWindowTitles()) r.add({ "Window: " + s.substring(0, 48), "window", s });
         for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" }))) if (l.contains("(video)") && l.contains("\"")) { const String nm = l.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false); r.add({ "Camera: " + nm, "cam", nm }); }
        #elif JUCE_MAC
         bool vid = false; for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "" }))) { if (l.contains("video devices")) { vid = true; continue; } if (l.contains("audio devices")) vid = false; if (! vid || ! l.contains("] [")) continue; const String rest = l.fromLastOccurrenceOf("] [", false, false); const String idx = rest.upToFirstOccurrenceOf("]", false, false), nm = rest.fromFirstOccurrenceOf("] ", false, false).trim(); const bool scr = nm.startsWithIgnoreCase("Capture screen"); r.add({ scr ? "Screen " + nm.getLastCharacters(1) : "Camera: " + nm, scr ? "screen" : "cam", idx }); }

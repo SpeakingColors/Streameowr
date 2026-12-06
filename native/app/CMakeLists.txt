@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Streameowr VERSION 0.7.0 LANGUAGES C CXX)
+project(Streameowr VERSION 0.7.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -23,7 +23,7 @@ juce_add_binary_data(StreameowrData SOURCES ${SMW_DATA})
 juce_add_gui_app(Streameowr PRODUCT_NAME "Streameowr" COMPANY_NAME "Studio 87" BUNDLE_ID "music.studio87.streameowr" ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png" NEEDS_CURL TRUE
   MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Streameowr mixes your microphone and other inputs."
   CAMERA_PERMISSION_ENABLED TRUE CAMERA_PERMISSION_TEXT "Streameowr shows your camera on the video side.")
-target_sources(Streameowr PRIVATE src/Main.cpp)
+target_sources(Streameowr PRIVATE src/Main.cpp src/ProcWin.cpp)
 target_compile_definitions(Streameowr PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=1 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_APPLICATION_NAME_STRING="Streameowr" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}" SMW_VERSION="${PROJECT_VERSION}" SMW_PUBKEY="${SMW_PUBKEY}" SMW_TESTSIG="d392498647caa162586c25e76051673bfaea67c1a5100e453a3fc3982311ae94bd6ab94a287f064a52ae9cc533d526ac084c61833e28f1dad3cd0f294b27fd0f" JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_CAMERA=0)
 set(SMW_LIBS StreameowrData smw_ed25519 juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography)
 target_link_libraries(Streameowr PRIVATE ${SMW_LIBS} PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)

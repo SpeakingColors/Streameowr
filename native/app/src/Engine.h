@@ -122,7 +122,7 @@ public:
             addFx(s.host, d); s.host.name = [&s] { return s.name; }; for (auto& x : s.sends) x = false; };
         for (int i = 0; i < MAXCH; ++i) mk(outs[i], false, i, dout[i][0].toString());
         for (int i = 0; i < MAXCH; ++i) { mk(ins[i], true, i, din[i][0].toString()); for (int j = 0; j < MAXCH; ++j) ins[i].sends[j] = i < 8 && j < 8 && defSend(i, j); }
-        ins[0].io.key = "main:0:-1"; ins[6].io.key = "pads";
+        ins[6].io.key = "pads";   // no microphone is connected until the user picks one: speakers next to an open mic howl
         const var pcol = Model::m("pcol");
         for (int i = 0; i < NPAD; ++i) { auto& pd = pads[i]; pd.i = i; const String d = "pad" + String(i); pd.col = Colour::fromString("ff" + pcol[i % 8].toString().substring(1));
             pd.trig = add(d, "Pad", 0, 1, 0, {}, false, true, true); pd.start = add(d + ".start", "Start", 0, 1, 0); pd.start->fmtKind = 3; pd.end = add(d + ".end", "End", 0, 1, 1); pd.end->fmtKind = 3; pd.fin = add(d + ".fin", "Fade in", 0, 500, 0, "ms"); pd.fout = add(d + ".fout", "Fade out", 0, 2000, 0, "ms");
