@@ -100,6 +100,9 @@ jobs:
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
           a=$(find build -type d -name "Streameowr.app" | head -1); echo "APP: $a"
           "$a/Contents/MacOS/Streameowr" --selftest || true
+          if [ -f selftest-mac.txt ]; then echo "::notice::$(head -c 400 selftest-mac.txt)"; fi
+          # the real Core Audio tap; nobody can answer the permission question here, so it is stopped after 90 seconds at most
+          perl -e 'alarm 90; exec @ARGV' "$a/Contents/MacOS/Streameowr" --loopbacktest > loopbacktest.txt 2>&1 || true; echo "::notice::macOS loopback test: $(tr '\n' ' ' < loopbacktest.txt | head -c 600)"
           mkdir -p root/app root/doc
           osacompile -o "root/app/Uninstall Streameowr.app" packaging/macos-uninstall.applescript
           cp -R "$a" root/app/; cp manual/*.pdf root/doc/Streameowr-manual.pdf

@@ -23,8 +23,18 @@ file(GLOB SMW_DATA CONFIGURE_DEPENDS data/model.json data/img/*.png data/snd/*.w
 juce_add_binary_data(StreameowrData SOURCES ${SMW_DATA})
 juce_add_gui_app(Streameowr PRODUCT_NAME "Streameowr" COMPANY_NAME "Studio 87" BUNDLE_ID "music.studio87.streameowr" ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png" NEEDS_CURL TRUE
   MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Streameowr mixes your microphone and other inputs."
-  CAMERA_PERMISSION_ENABLED TRUE CAMERA_PERMISSION_TEXT "Streameowr shows your camera on the video side.")
+  CAMERA_PERMISSION_ENABLED TRUE CAMERA_PERMISSION_TEXT "Streameowr shows your camera on the video side."
+  PLIST_TO_MERGE "<plist><dict><key>NSAudioCaptureUsageDescription</key><string>Streameowr mixes the sound of the apps you pick (System sound or App) into your stream. Nothing is recorded or sent anywhere unless you record or stream.</string></dict></plist>")
 target_sources(Streameowr PRIVATE src/Main.cpp src/ProcWin.cpp)
+# Sound of the whole computer or of one app: Windows in ProcWin.cpp, macOS (Core Audio process taps) and Linux (PipeWire or PulseAudio tools) here
+if(APPLE)
+  enable_language(OBJCXX)
+  target_sources(Streameowr PRIVATE src/LoopbackMac.mm)
+  set_source_files_properties(src/LoopbackMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(Streameowr PRIVATE "-framework CoreAudio" "-framework Foundation")
+elseif(UNIX)
+  target_sources(Streameowr PRIVATE src/LoopbackLinux.cpp)
+endif()
 target_compile_definitions(Streameowr PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=1 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_APPLICATION_NAME_STRING="Streameowr" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}" SMW_VERSION="${PROJECT_VERSION}" SMW_PUBKEY="${SMW_PUBKEY}" SMW_CAM_CLSID="${SMW_CAM_CLSID}" SMW_TESTSIG="d392498647caa162586c25e76051673bfaea67c1a5100e453a3fc3982311ae94bd6ab94a287f064a52ae9cc533d526ac084c61833e28f1dad3cd0f294b27fd0f" JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_CAMERA=0)
 set(SMW_LIBS StreameowrData smw_ed25519 juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography)
 target_link_libraries(Streameowr PRIVATE ${SMW_LIBS} PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)

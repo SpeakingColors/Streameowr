@@ -57,7 +57,7 @@ struct Pad { int i = 0; String name, gen, mode = "oneshot", vfx = "none", file; 
 struct ExtraIO : AudioIODeviceCallback {
     String name; bool input = true; std::unique_ptr<AudioIODevice> dev; AbstractFifo fifo { 65536 }; AudioBuffer<float> ring { XCH, 65536 }, bus, scratch { XCH, 40000 }; double pos = 0, devSr = 48000, mainSr = 48000; int nch = 2; std::atomic<bool> ok { false }; bool primed = false;
     StringArray chNames;
-    // A capture that is not a sound card (Windows: system sound, or one app). The audio thread fetches its frames itself, without locks.
+    // A capture that is not a sound card (system sound, or one app; see Loopback.h). The audio thread fetches its frames itself, without locks.
     bool loop = false; void* cap = nullptr; int (*capPull)(void*, float*, int) noexcept = nullptr; double (*capRate)(void*) noexcept = nullptr; std::vector<float> capTmp = std::vector<float>(4096 * 2);
     void feed() noexcept { if (! capPull) return; const double r = capRate ? capRate(cap) : 48000.0; if (r > 1000.0) devSr = r;
         for (int round = 0; round < 16; ++round) { const int room = std::min(4096, fifo.getFreeSpace()); if (room <= 0) return; const int got = capPull(cap, capTmp.data(), room); if (got <= 0) return; int s1, n1, s2, n2; fifo.prepareToWrite(got, s1, n1, s2, n2);
@@ -153,17 +153,25 @@ public:
     // ---------- devices ----------
     void start(XmlElement* saved) { dm.initialise(8, 8, saved, true); dm.addAudioCallback(this); refreshMidi(); startTimerHz(60); }
     void refreshMidi() { for (auto* m : midiIns) m->stop(); midiIns.clear(); StringArray names; for (auto& d : MidiInput::getAvailableDevices()) if (auto m = MidiInput::openDevice(d.identifier, this)) { m->start(); names.add(d.name); midiIns.add(m.release()); } midiName = names.isEmpty() ? String("no device yet") : names.joinIntoString(", "); }
-    struct Choice { String key, label; };
+    struct Choice { String key, label; bool on = true; };   // on false: shown greyed out, with the reason in the label
     bool virtAvail = false;
-    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) { c.add({ "pads", "Sound pads" }); if (loopOk) { c.add({ "sys", "System sound (everything this PC plays)" }); for (auto& a : loopApps()) c.add({ "app:" + a, "App: " + appName(a) }); for (auto* x : extras) if (x->loop && x->name.startsWith("app:") && ! loopApps().contains(x->name.substring(4))) c.add({ x->name, "App: " + appName(x->name.substring(4)) + " (not playing now)" }); } } else if (virtAvail) c.add({ "virt", "Streameowr virtual output (other apps can pick it)" });
+    Array<Choice> choices(bool input) { Array<Choice> c; c.add({ "none", input ? "Nothing" : "Not connected" }); if (input) { c.add({ "pads", "Sound pads" }); if (! loopOk && loopWhy().isNotEmpty()) { c.add({ "sys", "System sound (" + loopWhy() + ")", false }); c.add({ "app:", "App (" + loopWhy() + ")", false }); } if (loopOk) { c.add({ "sys", "System sound (everything this PC plays)" }); for (auto& a : loopApps()) c.add({ "app:" + a, "App: " + appName(a) }); for (auto* x : extras) if (x->loop && x->name.startsWith("app:") && ! loopApps().contains(x->name.substring(4))) c.add({ x->name, "App: " + appName(x->name.substring(4)) + " (not playing now)" }); } } else if (virtAvail) c.add({ "virt", "Streameowr virtual output (other apps can pick it)" });
         if (auto* d = dm.getCurrentAudioDevice()) { auto names = input ? d->getInputChannelNames() : d->getOutputChannelNames(); auto act = input ? d->getActiveInputChannels() : d->getActiveOutputChannels(); StringArray an; for (int i = 0; i < names.size(); ++i) if (act[i]) an.add(names[i]);
             for (int i = 0; i + 1 < an.size(); i += 2) c.add({ "main:" + String(i) + ":" + String(i + 1), d->getName() + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" });
             for (int i = 0; i < an.size(); ++i) c.add({ "main:" + String(i) + ":-1", d->getName() + ": " + String(i + 1) + " (" + an[i] + ")" }); }
         for (auto* x : extras) if (x->input == input && ! x->loop) { for (int i = 0; i + 1 < x->nch; i += 2) c.add({ "x:" + x->name + ":" + String(i) + ":" + String(i + 1), x->name + ": " + String(i + 1) + "/" + String(i + 2) + " stereo" }); for (int i = 0; i < x->nch; ++i) c.add({ "x:" + x->name + ":" + String(i) + ":-1", x->name + ": " + String(i + 1) }); }
         return c; }
-    // ---------- system sound and single apps (Windows): captured without a driver, see Loopback.h ----------
+    // ---------- system sound and single apps (Windows, macOS 14.2 or later, Linux with PipeWire or PulseAudio): captured without a driver, see Loopback.h ----------
     bool loopOk = smwLoopSupported(); void* (*loopStart)(const char*) = smwLoopStart; void (*loopStop)(void*) = smwLoopStop; int (*loopPull)(void*, float*, int) noexcept = smwLoopPull; double (*loopRate)(void*) noexcept = smwLoopRate; int (*loopState)(void*) noexcept = smwLoopState;
     StringArray appCache; uint32 appCacheT = 0;
+    // why there is no capture here (macOS before 14.2, Linux without the tools, inside a Flatpak); empty on Windows
+    static String loopWhy() {
+       #if JUCE_WINDOWS
+        return {};
+       #else
+        static const String w = String::fromUTF8(smwLoopWhyNot().c_str()); return w;
+       #endif
+    }
     static bool isLoopKey(const String& k) { return k == "sys" || (k.startsWith("app:") && k.length() > 4); }
     static String appName(const String& exe) { return exe.endsWithIgnoreCase(".exe") ? exe.dropLastCharacters(4) : exe; }
     const StringArray& loopApps() { const uint32 now = Time::getMillisecondCounter(); if (appCacheT == 0 || now - appCacheT > 2000) { appCacheT = jmax((uint32) 1, now); appCache.clear(); for (auto& a : smwLoopApps()) appCache.add(String::fromUTF8(a.c_str())); } return appCache; }
@@ -174,8 +182,8 @@ public:
     bool pruneLoops() { bool any = false; for (int i = extras.size(); --i >= 0;) { auto* x = extras[i]; if (! x->loop) continue; bool used = false; for (auto& s : ins) used = used || s.io.key == x->name; if (used) continue;
             if (! any) { for (auto& a : xio) a = nullptr; Thread::sleep(60); } any = true; if (x->cap && loopStop) loopStop(x->cap); x->cap = nullptr; extras.remove(i); }
         if (any) for (int k = 0; k < extras.size(); ++k) xio[k] = extras[k]; return any; }
-    String loopLabel(const String& key) { const String base = key == "sys" ? String("System sound") : "App: " + appName(key.substring(4)); if (! loopOk) return base + " (Windows only)"; const int i = loopIndex(key); if (i < 0) return base + " (not open)"; const int st = loopState ? loopState(extras[i]->cap) : 1;
-        if (key == "sys") return st == 2 ? base + " (with Streameowr's own sound)" : base; return st == 1 ? base : st == 3 ? base + " (needs Windows 11)" : base + " (waiting for it)"; }
+    String loopLabel(const String& key) { const String base = key == "sys" ? String("System sound") : "App: " + appName(key.substring(4)); if (! loopOk) return base + " (" + (loopWhy().isNotEmpty() ? loopWhy() : String("not on this system")) + ")"; const int i = loopIndex(key); if (i < 0) return base + " (not open)"; const int st = loopState ? loopState(extras[i]->cap) : 1;
+        if (key == "sys" && st <= 2) return st == 2 ? base + " (with Streameowr's own sound)" : base; return st == 1 ? base : st == 3 ? base + " (needs Windows 11)" : st == 4 ? base + " (could not start, trying again)" : st == 5 ? base + " (no permission, see the manual)" : base + " (waiting for it)"; }
     String labelFor(const String& key, bool input) { if (input && isLoopKey(key)) return loopLabel(key); for (auto& c : choices(input)) if (c.key == key) return c.label; if (key == "none") return String(input ? "Nothing" : "Not connected"); if (key.startsWith("main:")) return "Sound card " + String(input ? "input " : "output ") + String(key.fromFirstOccurrenceOf(":", false, false).getIntValue() + 1) + " (not open)"; return key.substring(2).upToLastOccurrenceOf(":", false, false).upToLastOccurrenceOf(":", false, false) + " (not open)"; }
     void setIo(Io& io, const String& key) { const bool wasLoop = isLoopKey(io.key); io.key = key; resolve(io); if (wasLoop && pruneLoops()) resolveAll(); }
     void resolve(Io& io) { const String k = io.key; int kind = 0, dev = 0, a = 0, b = -1;

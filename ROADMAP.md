@@ -44,3 +44,10 @@ Checked and not possible for now: bundling VB-CABLE (its page gives no redistrib
 Done: Windows system sound and single app capture without a driver (WASAPI process loopback through ActivateAudioInterfaceAsync, in `native/app/src/ProcWin.cpp` behind `Loopback.h`; system sound is taken with our own process tree excluded, with the classic loopback of the default device as the fallback on older Windows 10); Linux virtual camera through v4l2loopback (found with VIDIOC_QUERYCAP, fed by ffmpeg as yuv420p); macOS ffmpeg help with the Homebrew command.
 Not done: all three are untested on real hardware. Per-app capture on macOS (audio taps) and Linux (PipeWire streams). Virtual camera on macOS.
 Checked and not done: bundling ffmpeg in the macOS installer (the usual static builds are Intel only and state no redistribution terms).
+
+## 0.10
+Done: per-app and system sound capture on macOS and Linux, with the same choices, labels and saved names as Windows.
+- macOS 14.2 and later: Core Audio process taps (`AudioHardwareCreateProcessTap` with a `CATapDescription`, stereo mixdown of the app's process objects, or a global tap that leaves out our own process) inside a private aggregate device read by an IOProc, in `native/app/src/LoopbackMac.mm`. `NSAudioCaptureUsageDescription` is in Info.plist (`PLIST_TO_MERGE`). The missing permission is found by writing the tap's description back (the check Chromium uses).
+- Linux: PipeWire tools; `pw-record --target 0` plus `pw-link` of every output stream of the app (found with `pw-dump`), and `pw-record` with `stream.capture.sink = true` for system sound. PulseAudio fallback with `parec --monitor-stream` and `@DEFAULT_MONITOR@`. In `native/app/src/LoopbackLinux.cpp`. Tested in a PipeWire 1.0.5 session (test tones from pw-play and paplay: app, system sound, app quitting and coming back, PulseAudio fallback).
+Not done: the macOS taps are only compiled and run on the CI Mac, not tried with real sound and the permission prompt on a real Mac; Linux not tried on a real desktop. On Linux, System sound cannot leave out Streameowr's own output (it says so). Inside a Flatpak there is no capture.
+

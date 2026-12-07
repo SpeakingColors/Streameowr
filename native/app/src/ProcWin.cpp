@@ -153,9 +153,12 @@ int smwLoopPull(void* h, float* out, int maxFrames) noexcept { auto* l = (SmwLoo
 double smwLoopRate(void* h) noexcept { return h ? ((SmwLoop*) h)->rate.load() : 48000.0; }
 int smwLoopState(void* h) noexcept { return h ? ((SmwLoop*) h)->state.load() : 0; }
 }
-#else
+#elif ! JUCE_LINUX && ! JUCE_BSD && ! JUCE_MAC
+// other systems: no capture (Linux: LoopbackLinux.cpp, macOS: LoopbackMac.mm)
 namespace smw {
 bool smwLoopSupported() { return false; }
+std::string smwLoopWhyNot() { return "not on this system"; }
+int smwLoopSelfTest(std::string& r) { r = "no capture on this system"; return 0; }
 std::vector<std::string> smwLoopApps() { return {}; }
 void* smwLoopStart(const char*) { return nullptr; }
 void smwLoopStop(void*) {}

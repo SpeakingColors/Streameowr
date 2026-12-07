@@ -1,5 +1,11 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+**New in 0.10.0**
+- macOS and Linux: the sound of the whole computer, or of one running app, as the source of any input, like on Windows. In ROUTING, COMES FROM: "System sound" or "App: name". What you hear does not change; Streameowr gets a copy. Scenes keep the app by name, so `App: spotify` made on Windows finds Spotify on the other systems too.
+- macOS: needs macOS 14.2 or later (Apple's audio taps, nothing to install). The first time, macOS asks whether Streameowr may record system audio. System sound leaves out Streameowr's own output.
+- Linux: works with PipeWire's own tools (pw-record, pw-link, pw-dump), with all of an app's streams at once (a browser's tabs), and falls back to the PulseAudio tools (pactl, parec). Inside a Flatpak, or without the tools, the choices are greyed out with the reason. System sound includes Streameowr's own output when it plays on the same output, and says so.
+- Tested: on Linux in a PipeWire 1.0.5 session with test tones (one app, system sound, an app that quits and comes back, the PulseAudio fallback); the macOS code is built and checked on the CI Mac. Not yet tried: real sound and the permission question on a real Mac, and a real Linux desktop.
+
 **New in 0.9.2**
 - Windows: a browser (a YouTube video, a web page), a game or any other window drawn by the graphics card can now be a picture. The app uses Windows' own window capture (Windows.Graphics.Capture), which sees those windows where the old method showed black, and it follows the window itself, so a tab whose title keeps changing still works. The window list now shows the program name too, for example "(chrome)".
 - The window keeps its size: opening or closing the picture side no longer takes a maximized or full screen window out of that state, and a normal window comes back to the same size instead of shrinking a little each time.
@@ -19,7 +25,7 @@ Test build of the Streameowr app for Windows, macOS and Linux.
 - Not tested on real machines: the Windows capture with real sound on a Windows 11 PC, and picking it in the app's lists; the Linux camera with a real v4l2loopback device; the macOS ffmpeg screen; the Windows 11 virtual camera; streaming and cameras.
 
 **Not in this build**
-- Virtual camera on macOS. System sound and single apps as inputs on macOS and Linux. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
+- Virtual camera on macOS. A virtual audio cable built into the app on Windows and macOS (it needs VB-CABLE or BlackHole).
 - ffmpeg inside the macOS installer: no build was found that is both universal (Intel and Apple Silicon) and comes with clear terms for passing it on, so it is installed with Homebrew instead. On Windows it comes with the installer; on Linux, from your package manager.
 - Installers are not code signed, so Windows and macOS show a warning on first start. See INSTALL.txt.
 

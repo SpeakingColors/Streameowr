@@ -51,11 +51,17 @@ Press ROUTING. Each input row shows where it comes from and the outputs it feeds
 
 ![Routing: every input and output in plain rows.](tour/routing.png)
 
-**On Windows: the sound of the PC, or of one app, with no cable and no driver.** In the COMES FROM list of any input you will also find:
-- **System sound**: everything the PC plays (a game, a browser, music), without Streameowr's own sound, so the mix cannot feed back into itself.
+**The sound of the computer, or of one app, with no cable and no driver (Windows, macOS, Linux).** In the COMES FROM list of any input you will also find:
+- **System sound**: everything the computer plays (a game, a browser, music), without Streameowr's own sound where the system allows it, so the mix cannot feed back into itself.
 - **App: name**: the sound of one running app only, for example `App: spotify` or `App: chrome`. The list shows the apps that are making sound right now. If the app is closed, the channel shows "waiting for it" and picks the app up again when it is back.
 
-This uses what Windows itself offers (WASAPI loopback), so nothing has to be installed. One app alone, and system sound without Streameowr's own output, need Windows 11 (or Windows 10 build 20348 and later). On older Windows 10, System sound still works but records the whole default output device, Streameowr's own sound included: do not send that channel back to the same speakers. If two copies of the same app run at once, the one that is playing sound is taken. These choices do not exist on macOS and Linux.
+What you hear does not change: the app still plays on your speakers as before, Streameowr only gets a copy. Scenes keep the app by name, so a scene made on Windows with `App: spotify` finds Spotify on a Mac or on Linux too (as long as the app has the same name there).
+
+*Windows.* This uses what Windows itself offers (WASAPI loopback), so nothing has to be installed. One app alone, and system sound without Streameowr's own output, need Windows 11 (or Windows 10 build 20348 and later). On older Windows 10, System sound still works but records the whole default output device, Streameowr's own sound included: do not send that channel back to the same speakers. If two copies of the same app run at once, the one that is playing sound is taken.
+
+*macOS.* Needs macOS 14.2 (Sonoma) or later; on older macOS these choices are greyed out with "needs macOS 14.2 or later". It uses Apple's own audio taps, nothing to install. The first time you pick System sound or an App, macOS asks whether Streameowr may record system audio: allow it. If you said no, the channel shows "no permission": open System Settings, Privacy & Security, Screen & System Audio Recording, and turn Streameowr on under System Audio Recording Only, then pick the input again. An app is found by the name of its .app, so a browser's helper processes (the tabs) count as the browser.
+
+*Linux.* Works with PipeWire (Bazzite, Fedora, Ubuntu and most current systems) and uses its own tools `pw-record`, `pw-link` and `pw-dump`, which are normally installed with PipeWire (on Debian and Ubuntu the package is `pipewire-bin`). Without them, the PulseAudio tools `pactl` and `parec` are used instead (package `pulseaudio-utils`); then only one stream of an app is taken at a time, the newest one. If neither is there, or Streameowr runs inside a Flatpak, the choices are greyed out with the reason. Apps are listed by their program name, for example `App: firefox`. While an app is captured, a recording stream named "Streameowr capture" shows in your sound settings; that is normal. System sound records the monitor of your default output: if Streameowr's own output goes to that same output, the channel says "(with Streameowr's own sound)", and you should not send it back to the same speakers.
 
 **Example: game and music on their own faders.** Channel "Game": COMES FROM `App:` your game. Channel "Music": COMES FROM `App: spotify`. Each has its own fader, effects and outputs.
 
@@ -147,11 +153,10 @@ Then press TRY AGAIN. The camera is named Streameowr and lives at `/dev/video10`
 - For another app to hear a Streameowr mix as its microphone, Windows and macOS need a virtual cable. Settings has GET VB-CABLE (or BLACKHOLE on a Mac) and, once it is installed, SEND AN OUTPUT TO THE VIRTUAL CABLE: pick the mix, and it is connected. In the other app choose the cable as the microphone (for VB-CABLE: CABLE Output).
 - On Linux, send an output to "Streameowr virtual output"; other apps can record from it.
 
-- On Windows, to bring the sound of the PC or of one app into Streameowr you need no cable at all: see System sound and App in Routing.
+- To bring the sound of the computer or of one app into Streameowr you need no cable at all, on Windows, macOS 14.2 and later, and Linux: see System sound and App in Routing.
 
 ## 11b. Not in this version yet
 - The virtual camera on macOS.
-- System sound and single apps as inputs on macOS and Linux.
 - A virtual audio cable built into the app on Windows and macOS, for sending a mix to other apps.
 
 ## 12. The web page version
