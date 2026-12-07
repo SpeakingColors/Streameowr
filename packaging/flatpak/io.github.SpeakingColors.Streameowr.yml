@@ -38,6 +38,7 @@ modules:
       - --enable-libdrm
       - --enable-libxcb
       - --enable-libfreetype
+      - --enable-libharfbuzz
       - --disable-doc
       - --disable-debug
       - --disable-ffplay
