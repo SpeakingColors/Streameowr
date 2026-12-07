@@ -63,18 +63,20 @@ const Env& env() { static const Env e = [] { Env v; v.flatpak = ::access("/.flat
         v.pwRecord = findTool("pw-record"); v.pwLink = findTool("pw-link"); v.pwDump = findTool("pw-dump"); v.pactl = findTool("pactl"); v.parec = findTool("parec");
         const char* rt = std::getenv("XDG_RUNTIME_DIR"); const char* remote = std::getenv("PIPEWIRE_REMOTE"); const std::string sock = remote && *remote ? std::string(remote) : std::string(rt ? rt : "") + "/pipewire-0";
         const bool pwSock = (remote && *remote) || (rt && ::access(sock.c_str(), F_OK) == 0);
-        v.pw = f != "pulse" && f != "none" && ! v.flatpak && pwSock && ! v.pwRecord.empty() && ! v.pwLink.empty() && ! v.pwDump.empty();
-        if (! v.pw && f != "none" && ! v.flatpak && ! v.pactl.empty() && ! v.parec.empty()) { bool ok = false; runTool({ v.pactl, "info" }, ok, 2000); v.pulse = ok; }
-        if (v.flatpak) v.why = "not inside a Flatpak"; else if (! v.pw && ! v.pulse) v.why = "needs PipeWire or PulseAudio tools";
+        v.pw = f != "pulse" && f != "none" && pwSock && ! v.pwRecord.empty() && ! v.pwLink.empty() && ! v.pwDump.empty();
+        if (! v.pw && f != "none" && ! v.pactl.empty() && ! v.parec.empty()) { bool ok = false; runTool({ v.pactl, "info" }, ok, 2000); v.pulse = ok; }
+        if (! v.pw && ! v.pulse) v.why = v.flatpak ? "this Flatpak could not reach PipeWire or PulseAudio" : "needs PipeWire or PulseAudio tools";
         return v; }(); return e; }
 
 // ---- what plays: parsing pw-dump and pactl output ----
-struct Stream { int node = -1, pid = 0; std::string name; std::vector<std::pair<int, std::string>> ports; int sinkInput = -1; };
+struct Stream { int node = -1, pid = 0; std::string appId, name; std::vector<std::pair<int, std::string>> ports; int sinkInput = -1; };
 struct Graph { bool ok = false; std::vector<Stream> streams; int capFL = -1, capFR = -1; std::set<std::pair<int, int>> links; int defaultSink = -1; std::map<int, int> portNode; };
 int vint(const var& v) { return v.isString() ? v.toString().getIntValue() : (int) v; }
 std::string vstr(const var& v) { return v.isVoid() ? std::string() : v.toString().toStdString(); }
 int parentOf(int pid) { const String s = juce::File("/proc/" + String(pid) + "/stat").loadFileAsString(); const String rest = s.fromLastOccurrenceOf(")", false, false).trim(); return juce::StringArray::fromTokens(rest, " ", "")[1].getIntValue(); }
-bool isUs(int pid) { const int me = (int) ::getpid(); return pid > 0 && (pid == me || parentOf(pid) == me); }
+bool isUsPid(int pid) { const int me = (int) ::getpid(); return pid > 0 && (pid == me || parentOf(pid) == me); }
+std::string ownAppId() { static const std::string id = [] { std::string r; const juce::StringArray l = juce::StringArray::fromLines(juce::File("/.flatpak-info").loadFileAsString()); bool app = false; for (auto& x : l) { const juce::String t = x.trim(); if (t.startsWith("[")) app = t == "[Application]"; else if (app && t.startsWith("name=")) r = t.substring(5).toStdString(); } return r; }(); return id; }
+bool isUs(const Stream& s) { if (env().flatpak) return ! ownAppId().empty() && s.appId == ownAppId(); return isUsPid(s.pid); }
 Graph parsePwDump(const String& json, const std::string& capName) { Graph g; const var all = juce::JSON::parse(json); if (! all.isArray()) return g; g.ok = true;
     std::map<int, var> clients; std::string defName; std::map<std::string, int> nodeByName; int capNode = -1;
     for (auto& o : *all.getArray()) { const String type = o["type"].toString(); const var pr = o["info"]["props"];
@@ -85,7 +87,7 @@ Graph parsePwDump(const String& json, const std::string& capName) { Graph g; con
         if (! capName.empty() && nn == capName) capNode = id;
         if (pr["media.class"].toString() != "Stream/Output/Audio") continue; Stream s; s.node = id; const var cl = clients.count(vint(pr["client.id"])) ? clients[vint(pr["client.id"])] : var();
         std::string bin = vstr(pr["application.process.binary"]); if (bin.empty()) bin = vstr(cl["application.process.binary"]); if (bin.empty()) bin = vstr(pr["application.name"]); if (bin.empty()) bin = vstr(cl["application.name"]);
-        s.pid = vint(pr["application.process.id"]); if (s.pid == 0) s.pid = vint(cl["application.process.id"]); s.name = normName(bin); if (! s.name.empty()) g.streams.push_back(s); }
+        s.pid = vint(pr["application.process.id"]); if (s.pid == 0) s.pid = vint(cl["application.process.id"]); s.appId = vstr(pr["pipewire.access.portal.app_id"]); if (s.appId.empty()) s.appId = vstr(cl["pipewire.access.portal.app_id"]); s.name = normName(bin); if (! s.name.empty()) g.streams.push_back(s); }
     if (! defName.empty() && nodeByName.count(defName)) g.defaultSink = nodeByName[defName];
     for (auto& o : *all.getArray()) { if (! o["type"].toString().endsWith(":Port")) continue; const var pr = o["info"]["props"]; const int id = (int) o["id"], node = vint(pr["node.id"]); const String dir = pr["port.direction"].toString(); const bool mon = (bool) pr["port.monitor"]; g.portNode[id] = node;
         if (node == capNode && dir == "in") { const String ch = pr["audio.channel"].toString(); if (ch == "FL" || ch == "MONO") g.capFL = id; if (ch == "FR") g.capFR = id; }
@@ -108,7 +110,7 @@ Graph snapshot(const std::string& capName) { bool ok = false; const auto& e = en
     Graph g; if (! e.pulse) return g; const std::string a = runTool({ e.pactl, "-f", "json", "list", "sink-inputs" }, ok); if (! ok) return g; bool ok2 = false; const std::string c = runTool({ e.pactl, "-f", "json", "list", "clients" }, ok2);
     g.streams = parsePactl(String::fromUTF8(a.c_str()), String::fromUTF8(c.c_str())); g.ok = true; return g; }
 
-std::vector<std::string> appsOf(const Graph& g) { std::vector<std::string> r; for (auto& s : g.streams) if (! isUs(s.pid) && std::find(r.begin(), r.end(), s.name) == r.end()) r.push_back(s.name); std::sort(r.begin(), r.end()); return r; }
+std::vector<std::string> appsOf(const Graph& g) { std::vector<std::string> r; for (auto& s : g.streams) if (! isUs(s) && std::find(r.begin(), r.end(), s.name) == r.end()) r.push_back(s.name); std::sort(r.begin(), r.end()); return r; }
 
 std::vector<std::string> recordArgs(bool system, const std::string& capName, int sinkInput) { const auto& e = env(); const std::string rate = std::to_string(kRate);
     if (e.pw) { std::vector<std::string> a { e.pwRecord, "--rate", rate, "--channels", "2", "--format", "f32" };
@@ -137,14 +139,14 @@ struct SmwLoopL { std::string app; std::thread th; std::atomic<bool> quit { fals
                 if (! child.running() && child.fd < 0) { if (! child.start(recordArgs(system, capName, -1))) { state.store(4); sleepMs(2000); continue; } started = now; lastLook = 0; }
                 const juce::uint32 every = now - started < 3000 ? 250 : system ? 500 : 1000;
                 if (lastLook == 0 || now - lastLook > every) { lastLook = now; const Graph g = snapshot(capName);
-                    if (g.ok) { bool found = false; for (auto& s : g.streams) { if ((! system && s.name != app) || isUs(s.pid)) continue; found = true;
+                    if (g.ok) { bool found = false; for (auto& s : g.streams) { if ((! system && s.name != app) || isUs(s)) continue; found = true;
                             for (auto& l : wantedLinks(s, g.capFL, g.capFR)) if (! g.links.count(l)) { bool ok = false; runTool({ e.pwLink, std::to_string(l.first), std::to_string(l.second) }, ok, 2000); } }
                         state.store(system || found ? 1 : 0); } }
             }
             else if (e.pulse) {
                 if (lastLook == 0 || now - lastLook > 1000) { lastLook = now; const Graph g = snapshot({});
                     if (system) { bool own = false; for (auto& s : g.streams) own = own || s.pid == (int) ::getpid(); if (child.fd < 0 && ! child.start(recordArgs(true, capName, -1))) state.store(4); else state.store(own ? 2 : 1); }
-                    else if (g.ok) { int pick = -1; bool still = false; for (auto& s : g.streams) if (s.name == app && ! isUs(s.pid)) { pick = std::max(pick, s.sinkInput); still = still || s.sinkInput == curInput; }
+                    else if (g.ok) { int pick = -1; bool still = false; for (auto& s : g.streams) if (s.name == app && ! isUs(s)) { pick = std::max(pick, s.sinkInput); still = still || s.sinkInput == curInput; }
                         if (child.fd >= 0 && ! still) { child.stop(); part.clear(); curInput = -1; }
                         if (child.fd < 0 && pick >= 0) { if (child.start(recordArgs(false, capName, pick))) curInput = pick; }
                         state.store(child.fd >= 0 ? 1 : 0); } }

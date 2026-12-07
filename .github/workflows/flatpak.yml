@@ -1,0 +1,59 @@
+# Streameowr as a Flatpak (one .flatpak file). Run by hand: Actions, Flatpak, Run workflow.
+# With a tag (for example v0.10.0) the file is also added to that release.
+name: flatpak
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag to add the file to (empty = only build)", required: false, default: "" }
+env:
+  ID: io.github.SpeakingColors.Streameowr
+  TAGIN: ${{ inputs.tag }}
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder pipewire pipewire-bin wireplumber dbus-daemon dbus-user-session xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Version from the tag
+        run: |
+          ver="${TAGIN#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+      - name: Build
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build packaging/flatpak/$ID.yml
+          mkdir -p out; flatpak build-bundle repo out/Streameowr-linux.flatpak $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          ls -l out
+      - name: Test inside the sandbox
+        run: |
+          flatpak install --user -y --noninteractive out/Streameowr-linux.flatpak || flatpak install --user -y --noninteractive --bundle out/Streameowr-linux.flatpak
+          cat > t.sh <<'EOS'
+          #!/bin/sh
+          export XDG_RUNTIME_DIR=/tmp/xdg-fp; rm -rf $XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+          pipewire >/dev/null 2>&1 & sleep 1; wireplumber >/dev/null 2>&1 & sleep 3
+          pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=auto_null media.class=Audio/Sink object.linger=true audio.position=[FL FR] }" >/dev/null 2>&1; sleep 1
+          python3 - <<'PY'
+          import wave,struct,math
+          w=wave.open('/tmp/t440.wav','wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+          w.writeframes(b''.join(struct.pack('<hh',int(8000*math.sin(2*math.pi*440*i/48000)),int(8000*math.sin(2*math.pi*440*i/48000))) for i in range(48000*20))); w.close()
+          PY
+          (pw-play /tmp/t440.wav >/dev/null 2>&1 &); sleep 1
+          echo "== which tools are inside"; flatpak run --command=sh $ID -c 'which ffmpeg pw-record pw-dump pw-link; ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx264|nvenc|vaapi" | head -5'
+          echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA | tail -25
+          echo "== capture test"; xvfb-run -a flatpak run $ID --loopbacktest 2>&1 | grep -v ALSA | tail -12
+          pkill pw-play; pkill wireplumber; pkill pipewire
+          EOS
+          chmod +x t.sh
+          dbus-run-session -- ./t.sh 2>&1 | tee flatpaktest.txt || true
+          echo "::notice::flatpak test: $(grep -v '^$' flatpaktest.txt | tail -n 30 | tr '\r\n' '  ' | tail -c 3000)"
+          grep -q "SELFTEST PASSED" flatpaktest.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: flatpak, path: "out/*" }
+      - name: Add to the release
+        if: ${{ inputs.tag != '' }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload "$TAGIN" out/Streameowr-linux.flatpak --clobber -R "$GITHUB_REPOSITORY"
