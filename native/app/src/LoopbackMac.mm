@@ -21,6 +21,7 @@
 #include <set>
 #include <algorithm>
 #include <cctype>
+#include <memory>
 #include "Loopback.h"
 
 namespace smw {
@@ -49,7 +50,7 @@ API_AVAILABLE(macos(14.2)) std::vector<PInfo> processes() { std::vector<PInfo> r
     return r; }
 }
 
-struct SmwLoopM { std::string app; std::thread th; std::atomic<bool> quit { false }; std::atomic<int> state { 0 }; std::atomic<double> rate { 48000.0 };
+struct SmwLoopM { std::string app; std::atomic<bool> quit { false }, done { false }; std::atomic<int> state { 0 }; std::atomic<double> rate { 48000.0 };
     static constexpr unsigned N = 1u << 16; std::atomic<unsigned> w { 0 }, r { 0 }; std::vector<float> ring = std::vector<float>((size_t) N * 2, 0.0f);
     AudioObjectID tap = kAudioObjectUnknown, agg = kAudioObjectUnknown; AudioDeviceIOProcID proc = nullptr; bool nonInterleaved = false; UInt32 chans = 2; std::set<AudioObjectID> openFor; bool open = false;
     // Core Audio's IO thread: no locks, no allocation. The tap's stream is the last one (an aggregate device lists sub-devices first).
@@ -100,12 +101,17 @@ bool smwLoopSupported() { return supported(); }
 std::string smwLoopWhyNot() { return supported() ? std::string() : std::string("needs macOS 14.2 or later"); }
 std::vector<std::string> smwLoopApps() { std::vector<std::string> r; if (@available(macOS 14.2, *)) { @autoreleasepool { const pid_t me = getpid();
         for (auto& p : processes()) if (p.pid != me && (p.playing || p.app) && std::find(r.begin(), r.end(), p.name) == r.end()) r.push_back(p.name); } std::sort(r.begin(), r.end()); } return r; }
-void* smwLoopStart(const char* exeUtf8) { if (! supported()) return nullptr; auto* l = new SmwLoopM(); if (exeUtf8 && *exeUtf8) l->app = normName(exeUtf8); l->th = std::thread([l] { l->run(); }); return l; }
-void smwLoopStop(void* h) { auto* l = (SmwLoopM*) h; if (! l) return; l->quit.store(true); if (l->th.joinable()) l->th.join(); delete l; }
-int smwLoopPull(void* h, float* out, int maxFrames) noexcept { auto* l = (SmwLoopM*) h; if (! l || maxFrames <= 0) return 0; const unsigned rp = l->r.load(std::memory_order_relaxed), have = l->w.load(std::memory_order_acquire) - rp, n = std::min(have, (unsigned) maxFrames);
+// The handle keeps one reference and the capture thread another. The first time, macOS may hold the thread inside Core Audio
+// until the user answers the permission question, so stopping waits two seconds at most and then lets the thread end by
+// itself (it closes its tap and frees what is left when it gets back). The audio thread has stopped pulling by then.
+struct SmwLoopHandle { std::shared_ptr<SmwLoopM> l; };
+void* smwLoopStart(const char* exeUtf8) { if (! supported()) return nullptr; auto* h = new SmwLoopHandle { std::make_shared<SmwLoopM>() }; if (exeUtf8 && *exeUtf8) h->l->app = normName(exeUtf8);
+    std::shared_ptr<SmwLoopM> keep = h->l; std::thread([keep] { keep->run(); keep->done.store(true); }).detach(); return h; }
+void smwLoopStop(void* hv) { auto* h = (SmwLoopHandle*) hv; if (! h) return; h->l->quit.store(true); for (int i = 0; i < 200 && ! h->l->done.load(); ++i) usleep(10000); delete h; }
+int smwLoopPull(void* hv, float* out, int maxFrames) noexcept { auto* l = hv ? ((SmwLoopHandle*) hv)->l.get() : nullptr; if (! l || maxFrames <= 0) return 0; const unsigned rp = l->r.load(std::memory_order_relaxed), have = l->w.load(std::memory_order_acquire) - rp, n = std::min(have, (unsigned) maxFrames);
     for (unsigned i = 0; i < n; ++i) { const size_t k = (size_t) ((rp + i) & (SmwLoopM::N - 1)) * 2; out[i * 2] = l->ring[k]; out[i * 2 + 1] = l->ring[k + 1]; } l->r.store(rp + n, std::memory_order_release); return (int) n; }
-double smwLoopRate(void* h) noexcept { return h ? ((SmwLoopM*) h)->rate.load() : 48000.0; }
-int smwLoopState(void* h) noexcept { return h ? ((SmwLoopM*) h)->state.load() : 0; }
+double smwLoopRate(void* h) noexcept { return h ? ((SmwLoopHandle*) h)->l->rate.load() : 48000.0; }
+int smwLoopState(void* h) noexcept { return h ? ((SmwLoopHandle*) h)->l->state.load() : 0; }
 int smwLoopSelfTest(std::string& rep) { int bad = 0; std::string r;
     const bool n1 = nameFromPath("/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/A/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper") == "google chrome";
     const bool n2 = nameFromPath("/Applications/Spotify.app/Contents/MacOS/Spotify") == "spotify" && nameFromPath("/usr/local/bin/mpv") == "mpv" && normName("Spotify.EXE") == "spotify";
