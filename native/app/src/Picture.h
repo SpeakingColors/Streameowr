@@ -87,8 +87,8 @@ struct LayerPipe : Thread { const int W, H; std::vector<uint8> frame; CriticalSe
         void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; }
         while (! threadShouldExit()) { { const ScopedLock sl(cs); std::memcpy(local.data(), frame.data(), local.size()); } if (! smwWrite(h, local.data(), local.size())) break; wait(40); } smwClose(h);
        #else
-        ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-        while (! threadShouldExit()) { { const ScopedLock sl(cs); std::memcpy(local.data(), frame.data(), local.size()); } size_t off = 0; bool ok = true; while (off < local.size()) { const ssize_t w = ::write(fd, local.data() + off, local.size() - off); if (w <= 0) { ok = false; break; } off += (size_t) w; } if (! ok) break; wait(40); } ::close(fd); ::unlink(path.toRawUTF8());
+        ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } 
+        while (! threadShouldExit()) { { const ScopedLock sl(cs); std::memcpy(local.data(), frame.data(), local.size()); } if (! pipeWrite(fd, local.data(), local.size(), *this)) break; wait(40); } ::close(fd); ::unlink(path.toRawUTF8());
        #endif
     }
     void stopNow() { signalThreadShouldExit();

@@ -7,6 +7,8 @@
  #include <signal.h>
  #include <fcntl.h>
  #include <sys/wait.h>
+ #include <poll.h>
+ #include <cerrno>
 #endif
 #if JUCE_LINUX
  #include <sys/ioctl.h>
@@ -40,6 +42,10 @@ struct Proc {
     ~Proc() { stop(); }
 };
 
+#if ! JUCE_WINDOWS
+// writes to a pipe opened non-blocking, giving up as soon as the thread is asked to stop, so a writer never hangs on a pipe nobody reads
+inline bool pipeWrite(int fd, const void* d, size_t n, Thread& t) { const char* p = (const char*) d; while (n > 0) { if (t.threadShouldExit()) return false; pollfd pf { fd, POLLOUT, 0 }; const int r = ::poll(&pf, 1, 50); if (r < 0) { if (errno == EINTR) continue; return false; } if (r == 0) continue; if (pf.revents & (POLLERR | POLLHUP | POLLNVAL)) return false; const ssize_t w = ::write(fd, p, n); if (w < 0) { if (errno == EAGAIN || errno == EINTR) continue; return false; } p += w; n -= (size_t) w; } return true; }
+#endif
 // Linux: real virtual outputs through PipeWire or PulseAudio. Each one is a sink named "Streameowr Out N"; other apps record from its monitor.
 struct VirtOuts { struct One : Thread { Engine& e; int strip, tap; Proc p; String module; One(Engine& en, int s, int t) : Thread("virtual out"), e(en), strip(s), tap(t) {}
         void run() override { std::vector<float> tmp(8192); auto& t = e.taps[tap]; while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(3); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! p.write(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) wait(100); } } };
@@ -102,8 +108,8 @@ public:
            #if JUCE_WINDOWS
             void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; } auto put = [h] (const void* d, size_t n) { return smwWrite(h, d, n); };
            #else
-            ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(20); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-            auto put = [fd] (const void* d, size_t n) { const char* p = (const char*) d; while (n > 0) { const ssize_t w = ::write(fd, p, n); if (w <= 0) return false; p += w; n -= (size_t) w; } return true; };
+            ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(20); if (fd < 0) { ::unlink(path.toRawUTF8()); return; }
+            auto put = [this, fd] (const void* d, size_t n) { return pipeWrite(fd, d, n, *this); };
            #endif
             while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { if (drain.load()) { std::fill(tmp.begin(), tmp.begin() + 480 * ch, 0.0f); if (! put(tmp.data(), sizeof(float) * (size_t) (480 * ch))) break; wait(10); } else wait(4); continue; }   /* while ffmpeg finishes, silence keeps its sound input from waiting */ int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! put(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) break; }
            #if JUCE_WINDOWS
@@ -306,8 +312,14 @@ public:
     }
     void stopPipes() { fxPipe.stopNow(); for (auto* p : web.pages) if (p->pipe) p->pipe->stopNow(); }
     void stopAll() { signalThreadShouldExit();
-        feeder.drain = true; if (filesOpen && proc.running() && proc.write("q", 1)) for (int i = 0; i < 120 && proc.running(); ++i) Thread::sleep(50);   // like pressing q: ffmpeg finishes the recording file and the streams itself
-        filesOpen = false; wanted = false; fxPipe.signalThreadShouldExit(); for (auto* p : web.pages) if (p->pipe) p->pipe->signalThreadShouldExit(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopPipes(); feeder.stopNow();   /* ffmpeg first: a layer writer blocked on a full pipe is freed when ffmpeg closes its end */ stopThread(3000); status = "off"; if (replayOn) clearReplay(); }
+        feeder.drain = true; if (filesOpen && proc.running() && proc.write("q", 1)) for (int i = 0; i < 60 && proc.running(); ++i) Thread::sleep(50);   // like pressing q: ffmpeg finishes the recording file and the streams itself
+        filesOpen = false; wanted = false; fxPipe.signalThreadShouldExit(); for (auto* p : web.pages) if (p->pipe) p->pipe->signalThreadShouldExit(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; 
+       #if JUCE_WINDOWS
+        proc.stop(); stopPipes(); feeder.stopNow();   /* ffmpeg first: a writer blocked on a full pipe is freed when ffmpeg closes its end */
+       #else
+        feeder.stopNow(); stopPipes(); proc.stop();   /* writers never block here; closing them first gives ffmpeg the end of every input, so it finishes its files */
+       #endif
+        stopThread(3000); status = "off"; if (replayOn) clearReplay(); }
     // the web pages wanted by the three picture slots; the browser is (re)started only when they change
     void syncWeb() { StringArray urls, names; Array<bool> clr; const Src* sl[3] = { &mainSrc, &pipSrc, &thirdSrc }; const char* tg[3] = { "m", "p", "t" }; for (int i = 0; i < 3; ++i) if (sl[i]->kind == "web") { urls.add(sl[i]->arg); clr.add(sl[i]->webClear); names.add(String("web_") + tg[i]); }
         if (urls.isEmpty()) { web.stop(); return; } if (web.wants(urls, clr)) web.start(urls, clr, names); }
