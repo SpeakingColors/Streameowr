@@ -46,7 +46,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/FFmpeg/FFmpeg.git
-        tag: n7.1.1
+        branch: master
   - name: pipewire-tools
     buildsystem: meson
     config-opts:
