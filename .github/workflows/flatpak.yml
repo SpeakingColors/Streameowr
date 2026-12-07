@@ -54,14 +54,14 @@ jobs:
           echo "== capture test"; xvfb-run -a flatpak run $ID --loopbacktest 2>&1 | grep -v ALSA | tail -12
           echo "== fifo check"; flatpak run --command=sh $ID -c 'd="$HOME/.config/Studio 87/Streameowr"; mkdir -p "$d"; echo HOME=$HOME CFG=$XDG_CONFIG_HOME; ls -ld "$d"; mkfifo "$d/x.pipe" && echo mkfifo-ok; ls -l "$d" | head -5; id -u; df "$d" | tail -1'
           echo "== ffmpeg start time"; for i in 1 2; do /usr/bin/time -f "%e s wall" flatpak run --command=ffmpeg $ID -hide_banner -loglevel error -f lavfi -i testsrc=size=640x360:rate=30 -t 1 -c:v libx264 -f null - 2>&1 | tail -2; done; /usr/bin/time -f "%e s wall (flatpak run true)" flatpak run --command=true $ID 2>&1 | tail -1
-          echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA > /tmp/st.txt; echo "== failing lines"; grep -E "FAILED|WRONG|failed|Assertion" /tmp/st.txt | cut -c1-600 | head -8; echo "== self test tail"; tail -n 3 /tmp/st.txt | cut -c1-300
+          echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA > /tmp/st.txt; echo "== failing lines"; grep -E "FAILED|WRONG|failed|Assertion" /tmp/st.txt | cut -c1-600 | head -8; echo "== self test tail"; tail -n 45 /tmp/st.txt | cut -c1-200
           pkill -f 'while :'; pkill pw-play; pkill wireplumber; pkill pipewire
           EOS
           chmod +x t.sh
           sudo mkdir -p /run/user/$(id -u); sudo chown $(id -u):$(id -g) /run/user/$(id -u); sudo chmod 700 /run/user/$(id -u)
           dbus-run-session -- ./t.sh 2>&1 | tee flatpaktest.txt || true
           echo "::notice::fifo check: $(sed -n '/== fifo check/,/== self test/p' flatpaktest.txt | tr '\r\n' '  ' | tail -c 900)"
-          echo "::notice::flatpak test: $(grep -v '^$' flatpaktest.txt | tail -n 40 | tr '\r\n' '  ' | tail -c 3000)"
+          echo "::notice::flatpak test: $(grep -v '^$' flatpaktest.txt | tail -n 60 | tr '\r\n' '  ' | tail -c 9000)"
           grep -q "SELFTEST PASSED" flatpaktest.txt
       - uses: actions/upload-artifact@v4
         with: { name: flatpak, path: "out/*" }
