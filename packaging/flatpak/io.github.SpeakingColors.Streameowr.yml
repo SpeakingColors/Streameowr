@@ -77,9 +77,9 @@ modules:
     build-options:
       build-args: [--share=network]
     build-commands:
-      - cmake -S native/app -B /run/build/streameowr-b -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - cmake --build /run/build/streameowr-b --parallel 4
-      - install -Dm755 $(find /run/build/streameowr-b -type f -name Streameowr -perm -u+x | head -1) /app/bin/Streameowr
+      - cmake -S native/app -B _fpbuild -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build _fpbuild --parallel 4
+      - install -Dm755 $(find _fpbuild -type f -name Streameowr -perm -u+x | head -1) /app/bin/Streameowr
       - install -Dm644 native/app/icon.png /app/share/icons/hicolor/512x512/apps/io.github.SpeakingColors.Streameowr.png
       - sed 's/^Icon=.*/Icon=io.github.SpeakingColors.Streameowr/' packaging/streameowr.desktop > /tmp/s.desktop && install -Dm644 /tmp/s.desktop /app/share/applications/io.github.SpeakingColors.Streameowr.desktop
       - install -Dm644 packaging/flatpak/io.github.SpeakingColors.Streameowr.metainfo.xml /app/share/metainfo/io.github.SpeakingColors.Streameowr.metainfo.xml
