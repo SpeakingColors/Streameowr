@@ -91,21 +91,21 @@ public:
         fxPipe.set(im); fxDirty = ! fx.empty() || scr; }
     CriticalSection lock; Image frame; std::atomic<int> frames { 0 }; static constexpr int PW = 480, PH = 270;
     // The mixed sound goes to ffmpeg through a named pipe of its own (not stdin), so stdin stays free for ffmpeg's "q": that is how recordings and streams are ended cleanly on every system.
-    struct Feeder : Thread { Video& v; String path; Feeder(Video& vv) : Thread("video sound"), v(vv) {
+    struct Feeder : Thread { Video& v; String path; std::atomic<bool> drain { false }; Feeder(Video& vv) : Thread("video sound"), v(vv) {
            #if JUCE_WINDOWS
             path = "\\\\.\\pipe\\streameowr_audio";
            #else
             path = Engine::dataDir().getChildFile("picture-audio.pipe").getFullPathName();
            #endif
         }
-        void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0];
+        void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0]; const int ch = 2 * jlimit(1, 4, v.tracks.size());
            #if JUCE_WINDOWS
             void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; } auto put = [h] (const void* d, size_t n) { return smwWrite(h, d, n); };
            #else
             ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(20); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
             auto put = [fd] (const void* d, size_t n) { const char* p = (const char*) d; while (n > 0) { const ssize_t w = ::write(fd, p, n); if (w <= 0) return false; p += w; n -= (size_t) w; } return true; };
            #endif
-            while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(4); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! put(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) break; }
+            while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { if (drain.load()) { std::fill(tmp.begin(), tmp.begin() + 480 * ch, 0.0f); if (! put(tmp.data(), sizeof(float) * (size_t) (480 * ch))) break; wait(10); } else wait(4); continue; }   /* while ffmpeg finishes, silence keeps its sound input from waiting */ int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! put(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) break; }
            #if JUCE_WINDOWS
             smwClose(h);
            #else
@@ -306,7 +306,7 @@ public:
     }
     void stopPipes() { fxPipe.stopNow(); for (auto* p : web.pages) if (p->pipe) p->pipe->stopNow(); }
     void stopAll() { signalThreadShouldExit();
-        if (filesOpen && proc.running() && proc.write("q", 1)) for (int i = 0; i < 120 && proc.running(); ++i) Thread::sleep(50);   // like pressing q: ffmpeg finishes the recording file and the streams itself
+        feeder.drain = true; if (filesOpen && proc.running() && proc.write("q", 1)) for (int i = 0; i < 120 && proc.running(); ++i) Thread::sleep(50);   // like pressing q: ffmpeg finishes the recording file and the streams itself
         filesOpen = false; wanted = false; fxPipe.signalThreadShouldExit(); for (auto* p : web.pages) if (p->pipe) p->pipe->signalThreadShouldExit(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopPipes(); feeder.stopNow();   /* ffmpeg first: a layer writer blocked on a full pipe is freed when ffmpeg closes its end */ stopThread(3000); status = "off"; if (replayOn) clearReplay(); }
     // the web pages wanted by the three picture slots; the browser is (re)started only when they change
     void syncWeb() { StringArray urls, names; Array<bool> clr; const Src* sl[3] = { &mainSrc, &pipSrc, &thirdSrc }; const char* tg[3] = { "m", "p", "t" }; for (int i = 0; i < 3; ++i) if (sl[i]->kind == "web") { urls.add(sl[i]->arg); clr.add(sl[i]->webClear); names.add(String("web_") + tg[i]); }
@@ -329,7 +329,7 @@ public:
         if (rec || live) { auto& t = e.taps[0]; t.fifo.reset(); const int nt = jlimit(1, 4, tracks.size()); for (int i = 0; i < 4; ++i) t.outs[i] = i < tracks.size() ? tracks[i] : 0; t.n = nt; t.on = true; }
         syncWeb(); for (auto& d : dests) d.status = {};
         fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread(); for (auto* p : web.pages) if (p->pipe) p->pipe->startThread();
-        filesOpen = rec || live; if (rec || live) feeder.startThread();
+        filesOpen = rec || live; feeder.drain = false; if (rec || live) feeder.startThread();
         if (! proc.start(command(rf), logFile())) { stopPipes(); feeder.stopNow(); filesOpen = false; recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
         wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" + (camDev.isNotEmpty() ? " (" + camDev + ")" : String()) : String()) + (replayOn ? " + replay" : String()) + (encUsed.isNotEmpty() ? dot2() + (encUsed == "libx264" ? String("processor") : encUsed.fromFirstOccurrenceOf("_", false, false).toUpperCase()) : String());
         startThread(); return usesWeb() ? web.error() : String(); }
