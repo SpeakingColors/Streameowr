@@ -34,7 +34,7 @@ jobs:
           flatpak install --user -y --noninteractive out/Streameowr-linux.flatpak || flatpak install --user -y --noninteractive --bundle out/Streameowr-linux.flatpak
           cat > t.sh <<'EOS'
           #!/bin/sh
-          export XDG_RUNTIME_DIR=/tmp/xdg-fp; rm -rf $XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+          export XDG_RUNTIME_DIR=/run/user/$(id -u); mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR; rm -f $XDG_RUNTIME_DIR/pipewire-0*
           pipewire >/dev/null 2>&1 & sleep 1; wireplumber >/dev/null 2>&1 & sleep 3
           pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=auto_null media.class=Audio/Sink object.linger=true audio.position=[FL FR] }" >/dev/null 2>&1; sleep 1
           python3 - <<'PY'
@@ -44,11 +44,13 @@ jobs:
           PY
           (pw-play /tmp/t440.wav >/dev/null 2>&1 &); sleep 1
           echo "== which tools are inside"; flatpak run --command=sh $ID -c 'which ffmpeg pw-record pw-dump pw-link; ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx264|nvenc|vaapi" | head -5'
+          echo "== sandbox view"; flatpak run --command=sh $ID -c 'echo RT=$XDG_RUNTIME_DIR; ls $XDG_RUNTIME_DIR | head -8; pw-dump 2>&1 | head -c 200; echo; pw-record --help >/dev/null 2>&1 && echo pw-record-runs'
           echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA | tail -25
           echo "== capture test"; xvfb-run -a flatpak run $ID --loopbacktest 2>&1 | grep -v ALSA | tail -12
           pkill pw-play; pkill wireplumber; pkill pipewire
           EOS
           chmod +x t.sh
+          sudo mkdir -p /run/user/$(id -u); sudo chown $(id -u):$(id -g) /run/user/$(id -u); sudo chmod 700 /run/user/$(id -u)
           dbus-run-session -- ./t.sh 2>&1 | tee flatpaktest.txt || true
           echo "::notice::flatpak test: $(grep -v '^$' flatpaktest.txt | tail -n 30 | tr '\r\n' '  ' | tail -c 3000)"
           grep -q "SELFTEST PASSED" flatpaktest.txt

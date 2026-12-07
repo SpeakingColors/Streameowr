@@ -78,7 +78,7 @@ struct DelayLine {
     void size(int len) { n = std::max(4, len); b.assign((size_t) n, 0.0f); w = 0; }
     void clear() noexcept { std::fill(b.begin(), b.end(), 0.0f); }
     inline void push(float x) noexcept { b[(size_t) w] = x; if (++w >= n) w = 0; }
-    inline float read(float d) const noexcept { d = clampf(d, 1.0f, (float) n - 3.0f); float p = (float) w - d; if (p < 0) p += (float) n; const int i = (int) p; const float f = p - (float) i; const int j = i + 1 >= n ? 0 : i + 1; return b[(size_t) i] + (b[(size_t) j] - b[(size_t) i]) * f; }
+    inline float read(float d) const noexcept { d = clampf(d, 1.0f, (float) n - 3.0f); float p = (float) w - d; if (p < 0) p += (float) n; if (p >= (float) n) p -= (float) n; const int i = std::min((int) p, n - 1);   /* p can round up to exactly n */ const float f = p - (float) i; const int j = i + 1 >= n ? 0 : i + 1; return b[(size_t) i] + (b[(size_t) j] - b[(size_t) i]) * f; }
 };
 
 struct Shifter {   // two crossfaded moving delay taps, the same method the page uses
