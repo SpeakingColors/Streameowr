@@ -15,7 +15,7 @@
 namespace smw {
 #if JUCE_WINDOWS
 // implemented in ProcWin.cpp, the only file that includes windows.h
-void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); juce::StringArray smwWindowList(); void* smwPipeCreate(const juce::String& name); bool smwPipeConnect(void* h); void smwPipeUnblock(const juce::String& name); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
+int smwLastStop(); void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** hIn, void** hOut); bool smwWrite(void* h, const void* d, size_t n); int smwRead(void* h, void* d, int n); bool smwRunning(void* proc); void smwClose(void* h); void smwStopProc(void* proc); juce::StringArray smwWindowTitles(); juce::StringArray smwWindowList(); void* smwPipeCreate(const juce::String& name); bool smwPipeConnect(void* h); void smwPipeUnblock(const juce::String& name); void* smwCamStart(int w, int h, const juce::String& clsid, juce::String& err); void smwCamStop(void* cam); void smwCamFrame(void* cam, const void* bgra);
 #endif
 // A child process with its input and output as pipes, and its messages written to a log file.
 struct Proc {
