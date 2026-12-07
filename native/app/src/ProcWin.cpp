@@ -7,7 +7,6 @@
  #define NOMINMAX
 #endif
 #include <windows.h>
-#include <mutex>
 #include <string>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -43,13 +42,9 @@ bool smwWrite(void* h, const void* d, size_t n) { DWORD w = 0; const char* p = (
 int smwRead(void* h, void* d, int n) { DWORD r = 0; return ReadFile((HANDLE) h, d, (DWORD) n, &r, nullptr) ? (int) r : -1; }
 bool smwRunning(void* proc) { return WaitForSingleObject((HANDLE) proc, 0) == WAIT_TIMEOUT; }
 void smwClose(void* h) { CloseHandle((HANDLE) h); }
-// Stops a child the way Ctrl+C in its console would, so ffmpeg closes its files properly (a recording killed outright loses its end, or all of it).
-// The child runs with its own hidden console (CREATE_NO_WINDOW); we attach to it for a moment, ignore the event ourselves, and send it. Then the old way as the fallback.
-static std::atomic<int> lastStop { 0 };   // how the last stop went, for the picture test: 1 ended by itself, 2 ended after Ctrl+C, 3 Ctrl+C could not be sent, 4 had to be killed
+static std::atomic<int> lastStop { 0 };   // how the last stop went, for the picture test: 1 it had ended (after "q"), 4 it had to be killed
 int smwLastStop() { return lastStop.load(); }
-void smwStopProc(void* proc) { HANDLE p = (HANDLE) proc; lastStop = 1; if (WaitForSingleObject(p, 300) == WAIT_TIMEOUT) { static std::mutex m; std::lock_guard<std::mutex> g(m); lastStop = 3;
-        const DWORD pid = GetProcessId(p); bool at = AttachConsole(pid) != 0; if (! at) { FreeConsole(); at = AttachConsole(pid) != 0; } if (at) { SetConsoleCtrlHandler(nullptr, TRUE); const BOOL sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0); if (WaitForSingleObject(p, 5000) == WAIT_OBJECT_0 && sent) lastStop = 2; FreeConsole(); Sleep(50); SetConsoleCtrlHandler(nullptr, FALSE); } }
-    if (WaitForSingleObject(p, 1500) == WAIT_TIMEOUT) { TerminateProcess(p, 0); lastStop = 4; } CloseHandle(p); }
+void smwStopProc(void* proc) { HANDLE p = (HANDLE) proc; lastStop = 1; if (WaitForSingleObject(p, 1500) == WAIT_TIMEOUT) { TerminateProcess(p, 0); lastStop = 4; } CloseHandle(p); }
 static BOOL CALLBACK enumProc(HWND h, LPARAM lp) { if (! IsWindowVisible(h) || GetWindow(h, GW_OWNER) != nullptr) return TRUE; wchar_t t[256]; if (GetWindowTextW(h, t, 256) <= 0) return TRUE; const juce::String s(t); if (s != "Streameowr" && s != "Program Manager") ((juce::StringArray*) lp)->add(s); return TRUE; }
 void* smwPipeCreate(const juce::String& name) { HANDLE h = CreateNamedPipeW(name.toWideCharPointer(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 1 << 22, 0, 0, nullptr); return h == INVALID_HANDLE_VALUE ? nullptr : h; }
 bool smwPipeConnect(void* h) { return ConnectNamedPipe((HANDLE) h, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED; }

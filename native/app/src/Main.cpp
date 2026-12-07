@@ -149,7 +149,7 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
         // 1. encoders: each graphics card encoder tried once with a tiny real encode, then a short recording with the one picked
         { StringArray found; for (auto& c : Encoders::candidates()) if (c.gpu) { const bool ok = v.encWorks(c.name); found.add(c.name + (ok ? " works" : " no (" + v.encWhy[c.name].substring(0, 60) + ")")); } const String pick = v.pickEncoder(); v.recording = true; const String err = v.restart(true); runFor(3000); v.stopAll(); v.recording = false; const double sec = mediaSeconds(v.ffmpeg, File(v.lastFile)); String how;
            #if JUCE_WINDOWS
-            const int ls = smwLastStop(); how = String(", ffmpeg ") + (ls == 1 ? "ended by itself" : ls == 2 ? "ended after Ctrl+C" : ls == 3 ? "got no Ctrl+C" : ls == 4 ? "had to be killed" : "?");
+            const int ls = smwLastStop(); how = String(", ffmpeg ") + (ls == 1 ? "closed the file itself" : ls == 4 ? "had to be killed" : "?");
            #endif
             how << ", file " << (int) File(v.lastFile).getSize() << " bytes";
             const bool ok = err.isEmpty() && sec > 1.5; rep << "; encoders: " << found.joinIntoString(", ") << "; picked " << pick << ", 3 s recording: " << (ok ? "ok, " + String(sec, 1) + " s" + how : "FAILED" + how + " " + err + " " + String(sec, 1) + " s " + log()); if (! ok) ++bad; File(v.lastFile).deleteFile(); }
