@@ -7,6 +7,7 @@
  #define NOMINMAX
 #endif
 #include <windows.h>
+#include <mutex>
 #include <string>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -42,7 +43,11 @@ bool smwWrite(void* h, const void* d, size_t n) { DWORD w = 0; const char* p = (
 int smwRead(void* h, void* d, int n) { DWORD r = 0; return ReadFile((HANDLE) h, d, (DWORD) n, &r, nullptr) ? (int) r : -1; }
 bool smwRunning(void* proc) { return WaitForSingleObject((HANDLE) proc, 0) == WAIT_TIMEOUT; }
 void smwClose(void* h) { CloseHandle((HANDLE) h); }
-void smwStopProc(void* proc) { if (WaitForSingleObject((HANDLE) proc, 1500) == WAIT_TIMEOUT) TerminateProcess((HANDLE) proc, 0); CloseHandle((HANDLE) proc); }
+// Stops a child the way Ctrl+C in its console would, so ffmpeg closes its files properly (a recording killed outright loses its end, or all of it).
+// The child runs with its own hidden console (CREATE_NO_WINDOW); we attach to it for a moment, ignore the event ourselves, and send it. Then the old way as the fallback.
+void smwStopProc(void* proc) { HANDLE p = (HANDLE) proc; if (WaitForSingleObject(p, 300) == WAIT_TIMEOUT) { static std::mutex m; std::lock_guard<std::mutex> g(m);
+        const DWORD pid = GetProcessId(p); bool at = AttachConsole(pid) != 0; if (! at) { FreeConsole(); at = AttachConsole(pid) != 0; } if (at) { SetConsoleCtrlHandler(nullptr, TRUE); GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0); WaitForSingleObject(p, 5000); FreeConsole(); Sleep(50); SetConsoleCtrlHandler(nullptr, FALSE); } }
+    if (WaitForSingleObject(p, 1500) == WAIT_TIMEOUT) TerminateProcess(p, 0); CloseHandle(p); }
 static BOOL CALLBACK enumProc(HWND h, LPARAM lp) { if (! IsWindowVisible(h) || GetWindow(h, GW_OWNER) != nullptr) return TRUE; wchar_t t[256]; if (GetWindowTextW(h, t, 256) <= 0) return TRUE; const juce::String s(t); if (s != "Streameowr" && s != "Program Manager") ((juce::StringArray*) lp)->add(s); return TRUE; }
 void* smwPipeCreate(const juce::String& name) { HANDLE h = CreateNamedPipeW(name.toWideCharPointer(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 1 << 22, 0, 0, nullptr); return h == INVALID_HANDLE_VALUE ? nullptr : h; }
 bool smwPipeConnect(void* h) { return ConnectNamedPipe((HANDLE) h, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED; }

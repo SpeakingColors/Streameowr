@@ -127,7 +127,9 @@ jobs:
           cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 4
           exe=$(find build -type f -name Streameowr -perm -u+x | head -1); echo "BIN: $exe"
-          xvfb-run -a "$exe" --selftest
+          code=0; xvfb-run -a "$exe" --selftest > selftest.log 2>&1 || code=$?
+          if [ "$code" -ne 0 ]; then echo "::error::self test exit $code: $(grep -v '^ALSA' selftest.log | tail -c 2500 | tr '\r\n' '  ')"; exit "$code"; fi
+          echo "::notice::$(grep -E 'picture parts|SELFTEST' selftest.log | tail -c 2500 | tr '\r\n' '  ')"
           d=Streameowr-linux; mkdir -p "$d"; cp "$exe" "$d/Streameowr"; cp native/app/icon.png "$d/streameowr.png"; cp packaging/streameowr.desktop packaging/INSTALL.txt LICENSE "$d/"; cp manual/*.pdf "$d/"
           mkdir -p out && tar -czf out/Streameowr-linux.tar.gz "$d"
       - uses: actions/upload-artifact@v4
