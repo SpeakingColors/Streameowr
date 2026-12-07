@@ -23,6 +23,11 @@ jobs:
       - name: Version from the tag
         run: |
           ver="${TAGIN#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+      - uses: actions/cache@v4
+        with:
+          path: .flatpak-builder
+          key: fpb-${{ hashFiles('packaging/flatpak/*.yml') }}
+          restore-keys: fpb-
       - name: Build
         run: |
           code=0; flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build packaging/flatpak/$ID.yml > build.log 2>&1 || code=$?
@@ -46,6 +51,7 @@ jobs:
           echo "== which tools are inside"; flatpak run --command=sh $ID -c 'which ffmpeg pw-record pw-dump pw-link; ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx264|nvenc|vaapi" | head -5'
           echo "== sandbox view"; flatpak run --command=sh $ID -c 'echo RT=$XDG_RUNTIME_DIR; ls $XDG_RUNTIME_DIR | head -8; pw-dump 2>&1 | head -c 200; echo; pw-record --help >/dev/null 2>&1 && echo pw-record-runs'
           echo "== capture test"; xvfb-run -a flatpak run $ID --loopbacktest 2>&1 | grep -v ALSA | tail -12
+          echo "== fifo check"; flatpak run --command=sh $ID -c 'd="$HOME/.config/Studio 87/Streameowr"; mkdir -p "$d"; echo HOME=$HOME CFG=$XDG_CONFIG_HOME; ls -ld "$d"; mkfifo "$d/x.pipe" && echo mkfifo-ok; ls -l "$d" | head -5; id -u; df "$d" | tail -1'
           echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA | tail -25
           pkill -f 'while :'; pkill pw-play; pkill wireplumber; pkill pipewire
           EOS
