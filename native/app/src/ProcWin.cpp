@@ -34,8 +34,13 @@ void* smwProcStart(const juce::String& cmd, const juce::String& logPath, void** 
     if (! CreatePipe(&inR, &inW, &sa, 1 << 20)) return nullptr; if (! CreatePipe(&outR, &outW, &sa, 1 << 20)) { CloseHandle(inR); CloseHandle(inW); return nullptr; }
     SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
     HANDLE hLog = CreateFileW(logPath.toWideCharPointer(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    STARTUPINFOW si {}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = inR; si.hStdOutput = outW; si.hStdError = hLog; PROCESS_INFORMATION pi {};
-    std::wstring w = cmd.toWideCharPointer(); const BOOL ok = CreateProcessW(nullptr, w.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    STARTUPINFOEXW si {}; si.StartupInfo.cb = sizeof(si); si.StartupInfo.dwFlags = STARTF_USESTDHANDLES; si.StartupInfo.hStdInput = inR; si.StartupInfo.hStdOutput = outW; si.StartupInfo.hStdError = hLog; PROCESS_INFORMATION pi {};
+    // The child inherits only its own three handles. Without this list it would inherit every inheritable handle of the app at that moment, for example
+    // the pipe ends of an ffmpeg started at the same time from another thread; a browser kept running would then hold ffmpeg's output open forever.
+    HANDLE list[3] = { inR, outW, hLog }; const DWORD nList = hLog != INVALID_HANDLE_VALUE ? 3 : 2; SIZE_T sz = 0; InitializeProcThreadAttributeList(nullptr, 1, 0, &sz); std::vector<char> al(sz > 0 ? sz : 1);
+    const bool useList = sz > 0 && InitializeProcThreadAttributeList((LPPROC_THREAD_ATTRIBUTE_LIST) al.data(), 1, 0, &sz) && UpdateProcThreadAttribute((LPPROC_THREAD_ATTRIBUTE_LIST) al.data(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list, nList * sizeof(HANDLE), nullptr, nullptr);
+    if (useList) si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST) al.data();
+    std::wstring w = cmd.toWideCharPointer(); const BOOL ok = CreateProcessW(nullptr, w.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (useList ? EXTENDED_STARTUPINFO_PRESENT : 0), nullptr, nullptr, &si.StartupInfo, &pi); if (useList) DeleteProcThreadAttributeList((LPPROC_THREAD_ATTRIBUTE_LIST) al.data());
     CloseHandle(inR); CloseHandle(outW); if (hLog != INVALID_HANDLE_VALUE) CloseHandle(hLog);
     if (! ok) { CloseHandle(inW); CloseHandle(outR); return nullptr; } CloseHandle(pi.hThread); *hIn = inW; *hOut = outR; return pi.hProcess; }
 bool smwWrite(void* h, const void* d, size_t n) { DWORD w = 0; const char* p = (const char*) d; while (n > 0) { if (! WriteFile((HANDLE) h, p, (DWORD) n, &w, nullptr)) return false; p += w; n -= w; } return true; }

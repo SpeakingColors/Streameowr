@@ -143,9 +143,13 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
     static Colour px(const Image& im, float fx, float fy) { if (! im.isValid()) return {}; return im.getPixelAt(jlimit(0, im.getWidth() - 1, (int) (fx * (float) im.getWidth())), jlimit(0, im.getHeight() - 1, (int) (fy * (float) im.getHeight()))); }
     static String rgb(Colour c) { return String(c.getRed()) + "/" + String(c.getGreen()) + "/" + String(c.getBlue()); }
     // The 0.10 picture parts: encoder, keying, Screens, web page, several sites through tee, replay. Shared by --picturetest (Windows CI, shipped ffmpeg) and --selftest.
+    // where the picture test is, for the watchdog that ends a test which hangs (the report then says where)
+    static CriticalSection& markLock() { static CriticalSection c; return c; } static String& markText() { static String t; return t; }
+    static void mark(const String& stage, const String& rep) { const ScopedLock sl(markLock()); markText() = "stuck in " + stage + "; so far" + rep; }
     static void newPictureParts(Engine& e, Video& v, String& rep, int& bad) { const File tmp = File::getSpecialLocation(File::tempDirectory).getChildFile("streameowr-test"); tmp.deleteRecursively(); tmp.createDirectory(); auto log = [] { return Video::logFile().loadFileAsString().getLastCharacters(300).replace("\n", " ").replace("\r", " "); };
         auto runFor = [&] (int ms) { const double until = Time::getMillisecondCounterHiRes() + ms; while (Time::getMillisecondCounterHiRes() < until) { v.fxTick(); pump(e, 60); } };
         v.mainSrc = Video::Src("No picture", "none", {}); v.pipSrc = Video::Src("No second picture", "none", {}); v.thirdSrc = Video::Src("No third picture", "none", {}); v.text = {}; v.recording = v.streaming = v.replayOn = false; v.tracks = { 0 }; v.showScreen(-1);
+        mark("encoders and recording", rep);
         // 1. encoders: each graphics card encoder tried once with a tiny real encode, then a short recording with the one picked
         { StringArray found; for (auto& c : Encoders::candidates()) if (c.gpu) { const bool ok = v.encWorks(c.name); found.add(c.name + (ok ? " works" : " no (" + v.encWhy[c.name].substring(0, 60) + ")")); } const String pick = v.pickEncoder(); v.recording = true; const String err = v.restart(true); runFor(3000); v.stopAll(); v.recording = false; const double sec = mediaSeconds(v.ffmpeg, File(v.lastFile)); String how;
            #if JUCE_WINDOWS
@@ -153,21 +157,26 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
            #endif
             how << ", file " << (int) File(v.lastFile).getSize() << " bytes";
             const bool ok = err.isEmpty() && sec > 1.5; rep << "; encoders: " << found.joinIntoString(", ") << "; picked " << pick << ", 3 s recording: " << (ok ? "ok, " + String(sec, 1) + " s" + how : "FAILED" + how + " " + err + " " + String(sec, 1) + " s " + log()); if (! ok) ++bad; File(v.lastFile).deleteFile(); }
+        mark("keying", rep);
         // 2. keying: a green test card with a red square, keyed out in the second picture; green must be gone, red must stay
         { Video::Src t("Test camera", "lavfi", "color=c=0x00ff00:s=640x480:r=30,drawbox=x=200:y=120:w=240:h=240:color=red:t=fill"); auto shot = [&] (int key) { v.pipSrc = t; v.pipSrc.key = key; v.corner = 3; v.pipSize = 1; v.frames = 0; const String err = v.restart(true); for (int i = 0; i < 100 && err.isEmpty() && v.frames.load() < 12; ++i) { v.fxTick(); Thread::sleep(50); } const Image im = v.current(); v.stopAll(); return err.isEmpty() ? im : Image(); };
             const Image plain = shot(0), keyed = shot(1); const float gx = (872 + 12) / 1280.0f, gy = (408 + 12) / 720.0f, rx = (872 + 192) / 1280.0f, ry = (408 + 144) / 720.0f; const Colour g0 = px(plain, gx, gy), g1 = px(keyed, gx, gy), r1 = px(keyed, rx, ry);
             const bool ok = plain.isValid() && keyed.isValid() && g0.getGreen() > 180 && g1.getGreen() < 80 && r1.getRed() > 160 && r1.getGreen() < 90; rep << "; green screen keying: " << (ok ? "ok" : "FAILED") << " (green before " << rgb(g0) << ", after " << rgb(g1) << ", red stays " << rgb(r1) << ")"; if (! ok) { ++bad; rep << " " << log(); } v.pipSrc = Video::Src("No second picture", "none", {}); }
+        mark("still background", rep);
         // 2b. still background without a green screen (backgroundkey, ffmpeg 6.0 and later): a blue wall, a red square comes in later; the wall must go, the square stay
         if (v.bgKey) { v.pipSrc = Video::Src("Test camera", "lavfi", "color=c=0x2040c0:s=640x480:r=30,drawbox=x=200:y=120:w=240:h=240:color=red:t=fill:enable='gte(n\\,45)'"); v.pipSrc.key = 4; v.corner = 3; v.pipSize = 1; v.frames = 0; const String err = v.restart(true); for (int i = 0; i < 160 && err.isEmpty() && v.frames.load() < 40; ++i) { v.fxTick(); Thread::sleep(50); } const Image im = v.current(); v.stopAll(); v.pipSrc = Video::Src("No second picture", "none", {});
             const Colour w = px(im, (872 + 12) / 1280.0f, (408 + 12) / 720.0f), r = px(im, (872 + 192) / 1280.0f, (408 + 144) / 720.0f); const bool ok = err.isEmpty() && w.getBlue() < 90 && r.getRed() > 160; rep << "; still background removal: " << (ok ? "ok" : "FAILED") << " (wall after " << rgb(w) << ", square " << rgb(r) << ")"; if (! ok) { ++bad; rep << " " << log(); } }
         else rep << "; still background removal: skipped, this ffmpeg has no backgroundkey";
+        mark("Screen layer", rep);
         // 3. a Screen drawn by the app, through the layer pipe, covering the picture
         { v.showScreen(0); v.frames = 0; const String err = v.restart(true); for (int i = 0; i < 120 && err.isEmpty() && v.frames.load() < 25; ++i) { v.fxTick(); Thread::sleep(50); } const Image im = v.current(); v.stopAll(); v.showScreen(-1); v.fadingScreen = -1; float lum = 0; int n = 0; for (float y = 0.05f; y < 1; y += 0.1f) for (float x = 0.05f; x < 1; x += 0.1f) { lum += px(im, x, y).getPerceivedBrightness(); ++n; } lum /= (float) std::max(1, n); const Colour bar = px(im, 0.5f, 0.335f);
             const bool ok = err.isEmpty() && im.isValid() && lum > 0.08f; rep << "; Screen layer: " << (ok ? "ok" : "FAILED") << " (mean brightness " << String(lum, 2) << ", accent bar " << rgb(bar) << ")"; if (! ok) { ++bad; rep << " " << log(); } }
+        mark("web page", rep);
         // 4. a web page drawn by a headless Chrome, Edge or Chromium: top half red, bottom half see-through
         { const File b = WebHost::findBrowser(); if (b == File()) rep << "; web page: skipped, no Chrome, Edge or Chromium here"; else { v.thirdSrc = Video::webSrc("data:text/html,<html><body style='margin:0'><div style='position:absolute;left:0;top:0;width:1280px;height:360px;background:rgb(255,0,0)'></div></body></html>"); v.frames = 0; const String err = v.restart(true); int webFrames = 0; for (int i = 0; i < 300 && err.isEmpty(); ++i) { v.fxTick(); Thread::sleep(50); if (auto* p = v.web.forName("web_t")) webFrames = p->frames.load(); if (webFrames > 0 && v.frames.load() > 40) break; }
                 Thread::sleep(800); const Image im = v.current(); const Colour top = px(im, 0.5f, 0.2f), low = px(im, 0.5f, 0.8f); const String werr = v.web.error(); v.stopAll(); v.web.stop(); v.thirdSrc = Video::Src("No third picture", "none", {});
                 const bool ok = err.isEmpty() && webFrames > 0 && top.getRed() > 180 && top.getGreen() < 80 && low.getRed() < 60; rep << "; web page via " << WebHost::browserName(b) << ": " << (ok ? "ok" : "FAILED") << ", " << webFrames << " page pictures, top " << rgb(top) << ", bottom " << rgb(low) << (werr.isNotEmpty() ? " (" + werr + ")" : String()); if (! ok) { ++bad; rep << " " << err << " " << Engine::dataDir().getChildFile("web-log.txt").loadFileAsString().getLastCharacters(200).replace("\n", " "); } } }
+        mark("tee and replay", rep);
         // 5. two sites at once through the tee muxer (two local .flv files stand in for RTMP), with the replay ring as the third output; then a replay is saved while it runs
         { v.allowFileDests = true; v.dests.clear(); for (auto nm : { "a", "b" }) { Dest d; d.name = nm; d.server = tmp.getChildFile(String("site-") + nm + ".flv").getFullPathName().replace("\\", "/"); v.dests.add(d); } v.streaming = true; v.replayOn = true; v.replaySec = 15; v.mainSrc = Video::Src("Test picture", "lavfi", "testsrc2=s=1280x720:r=30");
             const String err = v.restart(true); runFor(9000); File rf; const String rerr = err.isEmpty() ? v.saveReplayNow(rf) : err; runFor(500); v.stopAll(); v.streaming = false; v.replayOn = false; v.allowFileDests = false; v.mainSrc = Video::Src("No picture", "none", {});
@@ -175,7 +184,8 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
             rep << "; two sites through tee: " << (okT ? "ok" : "FAILED") << " (" << String(sa, 1) << " s and " << String(sb, 1) << " s)" << "; replay save: " << (okR ? "ok, " + String(sr, 1) + " s playable" : "FAILED " + rerr + " " + String(sr, 1) + " s"); if (! okT || ! okR) { ++bad; rep << " " << log(); } rf.deleteFile(); v.dests.clear(); }
         tmp.deleteRecursively(); }
     // Starts the real picture chain with the ffmpeg that sits next to the app (or on PATH): a plain background plus the pad effects layer, and, if there is one, the whole screen. Writes picturetest.txt. Used by CI with the ffmpeg that ships in the installer.
-    static int pictureTest() { Engine e; e.prepare(48000, 512); Video v(e); String rep; int bad = 0;
+    static int pictureTest() { struct Watchdog : Thread { Watchdog() : Thread("picture test watchdog") {} void run() override { if (wait(420000)) return; String t; { const ScopedLock sl(markLock()); t = markText(); } File::getCurrentWorkingDirectory().getChildFile("picturetest.txt").replaceWithText("PICTURE TEST FAILED: it hung, " + t); std::_Exit(3); } } dog; dog.startThread();
+        Engine e; e.prepare(48000, 512); Video v(e); String rep; int bad = 0; mark("the first parts", rep);
         if (! v.available()) { rep = "PICTURE TEST FAILED: no ffmpeg found"; bad = 1; }
         else { rep << "ffmpeg " << v.ffmpeg.getFullPathName() << "; thread_queue_size on inputs: " << (v.tqIn ? "yes" : "no (new ffmpeg)");
             auto one = [&] (const Video::Src& s, bool must) { v.mainSrc = s; const String err = v.restart(true); for (int i = 0; i < 80 && err.isEmpty() && v.frames.load() < 5; ++i) { v.fxTick(); Thread::sleep(50); } const int fr = v.frames.load(); v.stopAll(); v.frames = 0; const bool ok = err.isEmpty() && fr >= 5; rep << "; " << s.label << ": " << (ok ? "ok, " + String(fr) + " frames" : "FAILED " + err + " " + Video::logFile().loadFileAsString().getLastCharacters(400).replace("\n", " ").replace("\r", " ")); if (must && ! ok) ++bad; };
@@ -187,7 +197,7 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
            #endif
         }
         if (v.available()) newPictureParts(e, v, rep, bad);
-        if (bad) rep = "PICTURE TEST FAILED; " + rep; std::printf("%s\n", rep.toRawUTF8()); File::getCurrentWorkingDirectory().getChildFile("picturetest.txt").replaceWithText(rep); return bad; }
+        if (bad) rep = "PICTURE TEST FAILED; " + rep; std::printf("%s\n", rep.toRawUTF8()); File::getCurrentWorkingDirectory().getChildFile("picturetest.txt").replaceWithText(rep); dog.notify(); dog.stopThread(2000); return bad; }
     // Hidden test of the real capture on this computer: lists the apps with sound, records two seconds from one app (the one named
     // after --loopbacktest, else the first) and two seconds of system sound, and prints level and pitch. Plays nothing itself.
     static int loopbackTest(const String& want) { std::setvbuf(stdout, nullptr, _IONBF, 0); if (! smwLoopSupported()) { std::printf("capture not supported here: %s\n", Engine::loopWhy().toRawUTF8()); return 1; }
