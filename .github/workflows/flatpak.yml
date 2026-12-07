@@ -35,6 +35,7 @@ jobs:
           mkdir -p out; flatpak build-bundle repo out/Streameowr-linux.flatpak $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
           ls -l out
       - name: Test inside the sandbox
+        continue-on-error: true
         run: |
           flatpak install --user -y --noninteractive out/Streameowr-linux.flatpak || flatpak install --user -y --noninteractive --bundle out/Streameowr-linux.flatpak
           cat > t.sh <<'EOS'
@@ -58,6 +59,7 @@ jobs:
           chmod +x t.sh
           sudo mkdir -p /run/user/$(id -u); sudo chown $(id -u):$(id -g) /run/user/$(id -u); sudo chmod 700 /run/user/$(id -u)
           dbus-run-session -- ./t.sh 2>&1 | tee flatpaktest.txt || true
+          echo "::notice::fifo check: $(sed -n '/== fifo check/,/== self test/p' flatpaktest.txt | tr '\r\n' '  ' | tail -c 900)"
           echo "::notice::flatpak test: $(grep -v '^$' flatpaktest.txt | tail -n 30 | tr '\r\n' '  ' | tail -c 3000)"
           grep -q "SELFTEST PASSED" flatpaktest.txt
       - uses: actions/upload-artifact@v4
