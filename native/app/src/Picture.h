@@ -81,13 +81,17 @@ struct LayerPipe : Thread { const int W, H; std::vector<uint8> frame; CriticalSe
         path = Engine::dataDir().getChildFile("picture-" + name + ".pipe").getFullPathName();
        #endif
     }
+   #if ! JUCE_WINDOWS
+    // the named pipe must exist before ffmpeg is started, so it is made here and not on the thread (that was a race)
+    void startThread() { ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; Thread::startThread(); }
+   #endif
     // ffmpeg counts the pictures at 15 a second; they are written a little faster so the layer never holds the program picture back
     void run() override { std::vector<uint8> local(frame.size());
        #if JUCE_WINDOWS
         void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; }
         while (! threadShouldExit()) { { const ScopedLock sl(cs); std::memcpy(local.data(), frame.data(), local.size()); } if (! smwWrite(h, local.data(), local.size())) break; wait(40); } smwClose(h);
        #else
-        ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } 
+        int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } 
         while (! threadShouldExit()) { { const ScopedLock sl(cs); std::memcpy(local.data(), frame.data(), local.size()); } if (! pipeWrite(fd, local.data(), local.size(), *this)) break; wait(40); } ::close(fd); ::unlink(path.toRawUTF8());
        #endif
     }
