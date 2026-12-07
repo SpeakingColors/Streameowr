@@ -49,7 +49,7 @@ struct Sample : ReferenceCountedObject { using Ptr = ReferenceCountedObjectPtr<S
     void makePeaks() { const int n = b.getNumSamples(), bins = 814; pkMin.assign((size_t) bins, 0.0f); pkMax.assign((size_t) bins, 0.0f); if (n < 2) return;
         for (int x = 0; x < bins; ++x) { const int a = (int) ((int64) x * n / bins), e = jmax(a + 1, (int) ((int64) (x + 1) * n / bins)); auto r = b.findMinMax(0, a, jmin(e, n) - a); pkMin[(size_t) x] = r.getStart(); pkMax[(size_t) x] = r.getEnd(); } } };
 
-struct Pad { int i = 0; String name, gen, mode = "oneshot", vfx = "none", file; Colour col; bool cut = true, choke = false, snd = true; Sample::Ptr smp;
+struct Pad { int i = 0; String name, gen, mode = "oneshot", vfx = "none", file, pic;   /* pic: picture action, "replay", "screen:N", "screen:off", "pscene:NAME" */ Colour col; bool cut = true, choke = false, snd = true; Sample::Ptr smp;
     Param *trig, *start, *end, *fin, *fout, *gain, *semi, *rev; Host host; var act; bool actOn = false; std::atomic<int> voices { 0 }; double t0 = 0, dur = 0; bool looping = false; int tail = 0; AudioBuffer<float> buf;
     struct Ramp { Param* p; float from, to; double t0, dur; String c; var pts; };
     struct Run { double t0 = 0, endAt = 0; bool ending = false; Array<Host*> hs; Array<var> saved; Array<bool> done; std::vector<Ramp> ramps; }; std::unique_ptr<Run> run; };
@@ -100,7 +100,9 @@ public:
     // touched control, for the display
     Param* touched = nullptr; double touchT = 0; String infoA, infoB, infoC; StringArray history;
     // MIDI
-    std::function<void(Pad&)> onPadFx;
+    std::function<void(Pad&)> onPadFx, onPadPic;
+    // the picture layout as an optional part of scenes: filled in by the window when the person wants it
+    std::function<var()> snapPic; std::function<void(const var&)> applyPic;
     bool learn = false; Param* learnTgt = nullptr; std::map<int, String> midiMap; String midiName; std::function<void()> onChange, onLearned; OwnedArray<MidiInput> midiIns;
     // scenes
     struct Scene { String name; bool fac = false; var d; File f; }; Array<Scene> scenes; int scI = 0;
@@ -301,10 +303,11 @@ public:
         if (op == 0 || op == 1) { clip = join({ { pd.smp.get(), a, b } }, pd.smp->sr); if (op == 1) return "Copied " + String((b - a) / pd.smp->sr, 2) + " s"; auto j = join({ { pd.smp.get(), 0, a }, { pd.smp.get(), b, n } }, pd.smp->sr); if (! j) return "Nothing would be left"; padReplace(pd, j); return {}; }
         auto j = join({ { pd.smp.get(), a, b } }, pd.smp->sr); if (! j) return "Nothing would be left"; padReplace(pd, j); return {}; }
     void padClearSound(Pad& pd) { padStop(pd); retire(pd.smp); pd.smp = nullptr; pd.gen = {}; pd.file = {}; for (auto* p : { pd.start, pd.end, pd.fin, pd.fout, pd.rev }) p->set(p->def); }
-    void padClear(Pad& pd) { padClearSound(pd); pd.name = {}; pd.vfx = "none"; pd.mode = "oneshot"; pd.cut = true; pd.choke = false; if (pd.run) { actStop(pd); actFinish(pd); } pd.act = emptyAct(); pd.snd = true; applyStack(pd.host, vobj()); for (auto* p : { pd.gain, pd.semi }) p->set(p->def); }
+    void padClear(Pad& pd) { padClearSound(pd); pd.name = {}; pd.vfx = "none"; pd.pic = {}; pd.mode = "oneshot"; pd.cut = true; pd.choke = false; if (pd.run) { actStop(pd); actFinish(pd); } pd.act = emptyAct(); pd.snd = true; applyStack(pd.host, vobj()); for (auto* p : { pd.gain, pd.semi }) p->set(p->def); }
     void padDown(Pad& pd, float vel = 1.0f) {
-        if (pd.name.isEmpty() && ! pd.smp && ! hasAct(pd)) { info("PAD " + String(pd.i + 1), "EMPTY", "drop a sound here, or right click"); return; }
+        if (pd.name.isEmpty() && ! pd.smp && ! hasAct(pd) && pd.pic.isEmpty()) { info("PAD " + String(pd.i + 1), "EMPTY", "drop a sound here, or right click"); return; }
         if (pd.vfx != "none" && onPadFx) onPadFx(pd);
+        if (pd.pic.isNotEmpty() && onPadPic) onPadPic(pd);
         if (hasAct(pd)) { if (pd.actOn) actStop(pd); else actStart(pd); }
         if (pd.mode == "loop" && pd.looping) { padStop(pd, 0.01f); return; }
         pd.t0 = Time::getMillisecondCounterHiRes(); info("PAD " + String(pd.i + 1) + String::fromUTF8(" \xc2\xb7 ") + Model::m("keys")[pd.i].toString(), pd.name.toUpperCase(), hasAct(pd) ? String(pd.actOn ? "ACTION ON" : "ACTION OFF") : Model::m("modes")[Identifier(pd.mode)].toString());
@@ -360,8 +363,8 @@ public:
     var snap() { var o = vobj(); vset(o, "v", 1); vset(o, "nIn", nIn.load()); vset(o, "nOut", nOut.load()); vset(o, "mon", mon.load()); vset(o, "dev", 0); var p = vobj(); for (auto* q : params) if (! q->trig && q->get() != q->def) vset(p, q->id, std::round(q->get() * 100000.0) / 100000.0); vset(o, "p", p);
         Array<var> I, O, PD; for (auto& s : ins) { var d = vobj(); vset(d, "name", s.name); vset(d, "src", 0); vset(d, "test", 0); Array<var> sd; for (auto& x : s.sends) sd.add(x.load()); vset(d, "sends", sd); vset(d, "ord", ordOf(s.host)); I.add(d); }
         for (auto& s : outs) { var d = vobj(); vset(d, "name", s.name); vset(d, "dest", 0); vset(d, "ord", ordOf(s.host)); O.add(d); }
-        for (auto& pd : pads) { var d = vobj(); vset(d, "name", pd.name); vset(d, "gen", pd.gen); vset(d, "file", pd.file); vset(d, "mode", pd.mode); vset(d, "cut", pd.cut); vset(d, "choke", pd.choke); vset(d, "vfx", pd.vfx); vset(d, "snd", pd.snd); vset(d, "col", "#" + pd.col.toDisplayString(false)); vset(d, "act", vclone(pd.act)); vset(d, "ord", ordOf(pd.host)); PD.add(d); }
-        vset(o, "ins", I); vset(o, "outs", O); vset(o, "pads", PD); return o; }
+        for (auto& pd : pads) { var d = vobj(); vset(d, "name", pd.name); vset(d, "gen", pd.gen); vset(d, "file", pd.file); vset(d, "mode", pd.mode); vset(d, "cut", pd.cut); vset(d, "choke", pd.choke); vset(d, "vfx", pd.vfx); vset(d, "pic", pd.pic); vset(d, "snd", pd.snd); vset(d, "col", "#" + pd.col.toDisplayString(false)); vset(d, "act", vclone(pd.act)); vset(d, "ord", ordOf(pd.host)); PD.add(d); }
+        vset(o, "ins", I); vset(o, "outs", O); vset(o, "pads", PD); if (snapPic) { const var pv = snapPic(); if (pv.isObject()) vset(o, "pic", pv); } return o; }
     var ordOf(Host& h) { Array<var> a; for (auto& x : h.order) a.add(fxo[x.load()]); return a; }
     void setOrd(Host& h, const var& a) { StringArray want; if (a.isArray()) for (auto& x : *a.getArray()) if (fxo.contains(x.toString()) && ! want.contains(x.toString())) want.add(x.toString()); for (auto& k : fxo) if (! want.contains(k)) want.add(k); for (int i = 0; i < NFX; ++i) h.order[i] = fxo.indexOf(want[i]); }
     bool applySnap(const var& o) { if (! o.isObject() || ! o["p"].isObject()) return false; const var p = o["p"]; for (auto* q : params) { if (q->trig) continue; const var v = vget(p, q->id); q->set(v.isVoid() ? q->def : (float) v); }
@@ -372,9 +375,9 @@ public:
         if (o["pads"].isArray()) for (int i = 0; i < jmin(NPAD, o["pads"].size()); ++i) { const var d = o["pads"][i]; auto& pd = pads[i]; padStop(pd); pd.name = d["name"].toString().substring(0, 18); const String gen = d["gen"].toString(), file = d["file"].toString();
             if (file.isNotEmpty() && File::isAbsolutePath(file) && File(file).existsAsFile()) { if (file != pd.file || ! pd.smp) { const String nm = pd.name; auto keep = snapPadParams(pd); if (padLoadFile(pd, File(file))) { pd.name = nm; restorePadParams(pd, keep); } } }
             else if (gen.isNotEmpty()) { if (gen != pd.gen || ! pd.smp) { retire(pd.smp); pd.smp = factory(gen); } pd.gen = gen; pd.file = {}; } else { retire(pd.smp); pd.smp = nullptr; pd.gen = {}; pd.file = {}; }
-            String md = d["mode"].toString(); if (md == "retrig" || md == "overlap") md = "oneshot"; if (md == "hold") md = "gate"; pd.mode = (md == "gate" || md == "loop") ? md : String("oneshot"); pd.cut = d["mode"].toString() == "overlap" ? false : ! (d["cut"].isBool() && ! (bool) d["cut"]); pd.choke = (bool) d["choke"]; pd.snd = ! (d["snd"].isBool() && ! (bool) d["snd"]); pd.vfx = d["vfx"].toString().isEmpty() ? String("none") : d["vfx"].toString();
+            String md = d["mode"].toString(); if (md == "retrig" || md == "overlap") md = "oneshot"; if (md == "hold") md = "gate"; pd.mode = (md == "gate" || md == "loop") ? md : String("oneshot"); pd.cut = d["mode"].toString() == "overlap" ? false : ! (d["cut"].isBool() && ! (bool) d["cut"]); pd.choke = (bool) d["choke"]; pd.snd = ! (d["snd"].isBool() && ! (bool) d["snd"]); pd.vfx = d["vfx"].toString().isEmpty() ? String("none") : d["vfx"].toString(); pd.pic = d["pic"].toString();
             if (d["col"].toString().startsWith("#")) pd.col = Colour::fromString("ff" + d["col"].toString().substring(1)); pd.act = d["act"].isObject() && d["act"]["steps"].isArray() ? vclone(d["act"]) : emptyAct(); pd.actOn = false; if (hasAct(pd) && ! d["snd"].isBool()) pd.snd = false; setOrd(pd.host, d["ord"]); }
-        mon = jlimit(0, nOut.load() - 1, o["mon"].isInt() ? (int) o["mon"] : 5); return true; }
+        mon = jlimit(0, nOut.load() - 1, o["mon"].isInt() ? (int) o["mon"] : 5); if (applyPic && o["pic"].isObject()) applyPic(o["pic"]); return true; }
     std::vector<float> snapPadParams(Pad& pd) { std::vector<float> v; for (auto* p : { pd.start, pd.end, pd.fin, pd.fout, pd.gain, pd.semi, pd.rev }) v.push_back(p->get()); return v; }
     void restorePadParams(Pad& pd, const std::vector<float>& v) { int i = 0; for (auto* p : { pd.start, pd.end, pd.fin, pd.fout, pd.gain, pd.semi, pd.rev }) p->set(v[(size_t) i++]); }
     File sceneDir() { auto d = dataDir().getChildFile("scenes"); d.createDirectory(); return d; }

@@ -57,51 +57,42 @@ struct VirtOuts { struct One : Thread { Engine& e; int strip, tap; Proc p; Strin
     void remove(Engine& e, int i) { auto* o = list[i]; e.taps[o->tap].on = false; o->signalThreadShouldExit(); o->p.stop(); o->stopThread(1500); if (o->module.containsOnly("0123456789") && o->module.isNotEmpty()) { ChildProcess c; if (c.start(StringArray { "pactl", "unload-module", o->module })) c.waitForProcessToFinish(1500); } list.remove(i); }
     void clear(Engine& e) { for (int i = list.size(); --i >= 0;) remove(e, i); } };
 
+}
+#include "Picture.h"
+namespace smw {
 class Video : private Thread {
 public:
-    struct Src { String label, kind, arg; };   // kind: none, screen, window, cam
-    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }, thirdSrc { "No third picture", "none", {} }; int corner = 3, pipSize = 1; String text, streamUrl, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; String camDev, camFmt = "v4l2";   /* camDev, Linux: the v4l2loopback device the program picture is sent to */ int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
+    using Src = smw::Src;
+    Engine& e; Proc proc; File ffmpeg; Src mainSrc { "No picture", "none", {} }, pipSrc { "No second picture", "none", {} }, thirdSrc { "No third picture", "none", {} }; int corner = 3, pipSize = 1; String text, status = "off", lastFile; bool recording = false, streaming = false, wanted = false, vcam = false; void* cam = nullptr; String camDev, camFmt = "v4l2";   /* camDev, Linux: the v4l2loopback device the program picture is sent to */ int fw = PW, fh = PH, bpp = 3; Array<int> tracks { 0 };
+    // where GO LIVE sends to, how the picture is encoded, and the replay buffer
+    Array<Dest> dests; int encPref = 0, kbps = 4500, replaySec = 30; bool replayOn = false, allowFileDests = false; String encUsed;
+    // Screens: full pictures drawn by the app (starting soon, be right back...)
+    std::vector<Screen> screens = Screen::defaults(); int activeScreen = -1, fadingScreen = -1; double screenT0 = 0, screenOffT = 0; Image blurSnap; std::map<String, Image> picCache;
+    WebHost web;
     // visual effects fired by pads: drawn by the app into a small see-through picture that ffmpeg lays over the program picture
     struct Fx { String kind, text; Colour col; double t0; }; std::vector<Fx> fx; bool fxDirty = true; Random rnd;
-    // the effect picture goes to ffmpeg as a steady 15 pictures a second through a named pipe
-    static constexpr int FXW = 640, FXH = 360;
-    struct FxPipe : Thread { std::vector<uint8> frame = std::vector<uint8>((size_t) (FXW * FXH * 4), (uint8) 0); CriticalSection cs; String path;
-        FxPipe() : Thread("picture effects") {
-           #if JUCE_WINDOWS
-            path = "\\\\.\\pipe\\streameowr_fx";
-           #else
-            path = Engine::dataDir().getChildFile("picture-fx.pipe").getFullPathName();
-           #endif
-        }
-        void run() override { std::vector<uint8> local(frame.size());
-           #if JUCE_WINDOWS
-            void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; }
-            while (! threadShouldExit()) { { const ScopedLock sl(cs); local = frame; } if (! smwWrite(h, local.data(), local.size())) break; wait(40); } smwClose(h);
-           #else
-            ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) return; ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-            while (! threadShouldExit()) { { const ScopedLock sl(cs); local = frame; } size_t off = 0; bool ok = true; while (off < local.size()) { const ssize_t w = ::write(fd, local.data() + off, local.size() - off); if (w <= 0) { ok = false; break; } off += (size_t) w; } if (! ok) break; wait(40); } ::close(fd); ::unlink(path.toRawUTF8());
-           #endif
-        }
-        void stopNow() { signalThreadShouldExit();
-           #if JUCE_WINDOWS
-            smwPipeUnblock(path);
-           #endif
-            stopThread(1500); } } fxPipe;
+    // the layer the app draws (Screens and pad effects) goes to ffmpeg as a steady 15 pictures a second through a named pipe, at full size
+    static constexpr int FXW = 1280, FXH = 720;
+    LayerPipe fxPipe { "fx", FXW, FXH };
     void fire(const String& kind, const String& txt, Colour c) { fx.push_back({ kind, txt, c, Time::getMillisecondCounterHiRes() }); }
-    void writeFx(const Image& im) { Image::BitmapData bd(im, Image::BitmapData::readOnly); const ScopedLock sl(fxPipe.cs); uint8* d = fxPipe.frame.data(); for (int y = 0; y < FXH; ++y) for (int x = 0; x < FXW; ++x) { const Colour c = bd.getPixelColour(x, y); *d++ = c.getRed(); *d++ = c.getGreen(); *d++ = c.getBlue(); *d++ = c.getAlpha(); } }
+    Image picFor(const String& path) { if (path.isEmpty()) return {}; auto it = picCache.find(path); if (it != picCache.end()) return it->second; Image im = ImageFileFormat::loadFrom(File(path)); if (im.isValid() && im.getWidth() > 1920) im = im.rescaled(1920, std::max(1, im.getHeight() * 1920 / im.getWidth())); picCache[path] = im; return im; }
+    // switches a Screen on (index) or off (-1), with a short cross fade
+    void showScreen(int i) { if (i >= (int) screens.size()) i = -1; if (i == activeScreen) return; const double now = Time::getMillisecondCounterHiRes(); if (activeScreen < 0) { blurSnap = blurred(current()); } fadingScreen = activeScreen; screenOffT = now; activeScreen = i; screenT0 = now; fxDirty = true; }
+    void drawScreens(Graphics& g, double now) { if (fadingScreen >= 0 && fadingScreen < (int) screens.size()) { const float a = 1.0f - (float) ((now - screenOffT) / 600.0); if (a <= 0) fadingScreen = -1; else { const auto& sc = screens[(size_t) fadingScreen]; drawScreen(g, sc, (now - screenT0) / 1000.0 + 10, a, blurSnap, picFor(sc.image)); } }
+        if (activeScreen >= 0 && activeScreen < (int) screens.size()) { const auto& sc = screens[(size_t) activeScreen]; drawScreen(g, sc, (now - screenT0) / 1000.0, jlimit(0.0f, 1.0f, (float) ((now - screenT0) / 600.0)), blurSnap, picFor(sc.image)); } }
     void fxTick() { const double now = Time::getMillisecondCounterHiRes(); for (size_t i = 0; i < fx.size();) { const double life = (fx[i].kind == "confetti" || fx[i].kind == "hearts") ? 2600 : fx[i].kind == "text" ? 1400 : 500; if (now - fx[i].t0 > life) fx.erase(fx.begin() + (long) i); else ++i; }
-        if (fx.empty() && ! fxDirty) return; const int W = FXW, H = FXH; Image im(Image::ARGB, W, H, true); { Graphics g(im);
+        const bool scr = activeScreen >= 0 || fadingScreen >= 0; if (fx.empty() && ! scr && ! fxDirty) return; Image im(Image::ARGB, FXW, FXH, true); { Graphics g(im); drawScreens(g, now); g.addTransform(AffineTransform::scale(2.0f)); const int W = 640, H = 360;
             for (auto& f : fx) { const float a = (float) ((now - f.t0) / 1000.0); Random r((int64) f.t0);
                 if (f.kind == "confetti") for (int i = 0; i < 70; ++i) { const float x = r.nextFloat(), vx = (r.nextFloat() - .5f) * .3f, vy = .3f + r.nextFloat() * .5f, rot = r.nextFloat() * 6; g.setColour(Colour::fromHSV(r.nextFloat(), .8f, 1.0f, 1.0f)); g.fillRect(Rectangle<float>(-5, -3, 10, 6).transformedBy(AffineTransform::rotation(rot + a * 5).translated((x + vx * a) * W, (-.05f + vy * a + .25f * a * a) * H))); }
                 else if (f.kind == "hearts") for (int i = 0; i < 16; ++i) { const float x = .1f + r.nextFloat() * .8f, vx = (r.nextFloat() - .5f) * .1f, vy = -.25f - r.nextFloat() * .3f, cx = (x + vx * a + std::sin(a * 4) * .02f) * W, cy = (1.05f + vy * a) * H; Path p; p.startNewSubPath(0, 8); p.cubicTo(-22, -10, -8, -22, 0, -8); p.cubicTo(8, -22, 22, -10, 0, 8); g.setColour(Colour(0xffFF1383).withAlpha(jlimit(0.0f, 1.0f, 1.6f - a * .7f))); g.fillPath(p, AffineTransform::translation(cx, cy)); }
                 else if (f.kind == "flash") { g.setColour(Colours::white.withAlpha(jlimit(0.0f, 1.0f, .85f - a * 1.8f))); g.fillAll(); }
                 else if (f.kind == "shake") { const float k = jlimit(0.0f, 1.0f, 1 - a * 2); g.setColour(f.col.withAlpha(k)); g.drawRect(Rectangle<float>(0, 0, (float) W, (float) H).reduced(4 + 10 * std::abs(std::sin(a * 40))), 14 * k); }
                 else if (f.kind == "text") { const float sc = 1 + jmax(0.0f, .25f - a) * 2, al = jlimit(0.0f, 1.0f, 1.4f - a); Font ft(FontOptions().withTypeface(Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedBlack_ttf, (size_t) BinaryData::BarlowCondensedBlack_ttfSize)).withPointHeight(64 * sc)); g.setFont(ft); g.setColour(Colours::black.withAlpha(al)); for (int dx = -3; dx <= 3; dx += 3) for (int dy = -3; dy <= 3; dy += 3) g.drawText(f.text.toUpperCase(), Rectangle<int>(dx, dy, W, H), Justification::centred, false); g.setColour(f.col.withAlpha(al)); g.drawText(f.text.toUpperCase(), Rectangle<int>(0, 0, W, H), Justification::centred, false); } } }
-        writeFx(im); fxDirty = ! fx.empty(); }
+        fxPipe.set(im); fxDirty = ! fx.empty() || scr; }
     CriticalSection lock; Image frame; std::atomic<int> frames { 0 }; static constexpr int PW = 480, PH = 270;
     struct Feeder : Thread { Video& v; Feeder(Video& vv) : Thread("video sound"), v(vv) {} void run() override { std::vector<float> tmp(16384); auto& t = v.e.taps[0]; while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { wait(4); continue; } int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! v.proc.write(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) wait(50); } } } feeder { *this };
     Video(Engine& en) : Thread("video preview"), e(en) { findFfmpeg(); }
-    ~Video() override { stopAll(); camOff(); }
+    ~Video() override { encProbe.signalThreadShouldExit(); encProbe.stopThread(20000); stopAll(); camOff(); web.stop(); while (saving.load() > 0) Thread::sleep(50); }
     // ffmpeg 9.1 made -thread_queue_size an output-only option, and an input option there stops ffmpeg with "Move this option before the file it belongs to". So ask the found ffmpeg once whether it still takes it on an input.
     bool tqIn = false;
     bool probeTq() const { ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc=s=16x16:d=0.1", "-f", "null", "-" }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return false; c.readAllProcessOutput(); return c.waitForProcessToFinish(5000) && c.getExitCode() == 0; }
@@ -115,6 +106,7 @@ public:
         gfxHas = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=gfxcapture" }).contains("Filter gfxcapture");   // the help names the filter when the build has it, else "Unknown filter"
         gfx = false; gfxChecked = false;
        #endif
+        bgKey = available() && runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-h", "filter=backgroundkey" }).contains("Filter backgroundkey");
     }
     void locateFfmpeg() { ffmpeg = File(); if (SystemStats::getEnvironmentVariable("STREAMEOWR_NO_FFMPEG", {}).isNotEmpty()) return;   /* for testing the "ffmpeg was not found" screens */
         const File here = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
@@ -162,49 +154,122 @@ public:
         return r; }
     static File logFile() { return Engine::dataDir().getChildFile("picture-log.txt"); }
     String runAndRead(const StringArray& args) { ChildProcess c; if (! c.start(args, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return {}; const String out = c.readAllProcessOutput(); c.waitForProcessToFinish(4000); return out; }
-    Array<Src> sources() { Array<Src> r; r.add({ "No picture", "none", {} }); if (! available()) return r;
+    static Src mk(const String& l, const String& k, const String& a, const String& exe = {}, const String& title = {}) { Src s(l, k, a); s.exe = exe; s.title = title; return s; }
+    Array<Src> sources() { Array<Src> r; r.add(mk("No picture", "none", {})); if (! available()) return r;
        #if JUCE_WINDOWS
         checkGfx();
-        r.add({ "Whole screen", "screen", "desktop" });
-        for (auto& l : smwWindowList()) { const auto p = StringArray::fromTokens(l, "\t", ""); if (p.size() < 3) continue; const String exe = p[1].upToLastOccurrenceOf(".", false, false); r.add({ "Window: " + p[2].substring(0, 44) + (exe.isNotEmpty() ? " (" + exe + ")" : String()), "window", p[0] + "\t" + p[2] }); }
-        for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" }))) if (l.contains("(video)") && l.contains("\"")) { const String nm = l.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false); r.add({ "Camera: " + nm, "cam", nm }); }
+        r.add(mk("Whole screen", "screen", "desktop"));
+        for (auto& l : smwWindowList()) { const auto p = StringArray::fromTokens(l, "\t", ""); if (p.size() < 3) continue; const String exe = p[1].upToLastOccurrenceOf(".", false, false); r.add(mk("Window: " + p[2].substring(0, 44) + (exe.isNotEmpty() ? " (" + exe + ")" : String()), "window", p[0] + "\t" + p[2], p[1], p[2])); }
+        for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" }))) if (l.contains("(video)") && l.contains("\"")) { const String nm = l.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false); r.add(mk("Camera: " + nm, "cam", nm, {}, nm)); }
        #elif JUCE_MAC
-        bool vid = false; for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "" }))) { if (l.contains("video devices")) { vid = true; continue; } if (l.contains("audio devices")) vid = false; if (! vid || ! l.contains("] [")) continue; const String rest = l.fromLastOccurrenceOf("] [", false, false); const String idx = rest.upToFirstOccurrenceOf("]", false, false), nm = rest.fromFirstOccurrenceOf("] ", false, false).trim(); const bool scr = nm.startsWithIgnoreCase("Capture screen"); r.add({ scr ? "Screen " + nm.getLastCharacters(1) : "Camera: " + nm, scr ? "screen" : "cam", idx }); }
+        bool vid = false; for (auto& l : StringArray::fromLines(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "" }))) { if (l.contains("video devices")) { vid = true; continue; } if (l.contains("audio devices")) vid = false; if (! vid || ! l.contains("] [")) continue; const String rest = l.fromLastOccurrenceOf("] [", false, false); const String idx = rest.upToFirstOccurrenceOf("]", false, false), nm = rest.fromFirstOccurrenceOf("] ", false, false).trim(); const bool scr = nm.startsWithIgnoreCase("Capture screen"); r.add(mk(scr ? "Screen " + nm.getLastCharacters(1) : "Camera: " + nm, scr ? "screen" : "cam", idx, {}, nm)); }
        #else
-        const String disp = SystemStats::getEnvironmentVariable("DISPLAY", {}); if (disp.isNotEmpty()) r.add({ "Whole screen", "screen", disp });
-        for (int i = 0; i < 10; ++i) { const File dev("/dev/video" + String(i)); if (! dev.exists() || isLoopbackDevice(dev.getFullPathName())) continue; const String nm = File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().trim(); r.add({ "Camera: " + (nm.isEmpty() ? dev.getFullPathName() : nm) + " (" + String(i) + ")", "cam", dev.getFullPathName() }); }
+        const String disp = SystemStats::getEnvironmentVariable("DISPLAY", {}); if (disp.isNotEmpty()) r.add(mk("Whole screen", "screen", disp));
+        for (int i = 0; i < 10; ++i) { const File dev("/dev/video" + String(i)); if (! dev.exists() || isLoopbackDevice(dev.getFullPathName())) continue; const String nm = File("/sys/class/video4linux/video" + String(i) + "/name").loadFileAsString().trim(); r.add(mk("Camera: " + (nm.isEmpty() ? dev.getFullPathName() : nm) + " (" + String(i) + ")", "cam", dev.getFullPathName(), {}, nm)); }
        #endif
         return r; }
-    void addInput(StringArray& a, const Src& s) const { tq(a, "512");
+    static Src webSrc(const String& url) { Src s("Web page: " + URL(url).getDomain().substring(0, 40), "web", url); s.full = true; return s; }
+    // Finds a saved picture again on this computer: a camera by its name, a window by its program and title, the screen, a web page by its address. Missing ones come back as "none" with a note.
+    Src resolve(const Src& want, const Array<Src>& all, String& note) { if (want.kind == "none" || want.kind.isEmpty()) return want; Src out = want; if (want.kind == "web") { Src w = webSrc(want.arg); out.label = w.label; return out; }
+        const Src* hit = nullptr;
+        for (auto& s : all) if (s.kind == want.kind) { if (want.kind == "screen" && (hit == nullptr || s.arg == want.arg)) hit = &s; if (want.kind == "cam" && s.title.isNotEmpty() && s.title == want.title && (hit == nullptr || s.arg == want.arg)) hit = &s; }
+        if (want.kind == "window") { for (auto& s : all) if (s.kind == "window" && s.exe.equalsIgnoreCase(want.exe) && s.title == want.title) { hit = &s; break; } if (! hit) for (auto& s : all) if (s.kind == "window" && want.exe.isNotEmpty() && s.exe.equalsIgnoreCase(want.exe)) { hit = &s; break; } if (! hit) for (auto& s : all) if (s.kind == "window" && s.title == want.title) { hit = &s; break; } }
+        if (! hit) { note << (note.isEmpty() ? "" : ", ") << want.label << " is not here"; Src n("No picture", "none", {}); return n; }
+        out.label = hit->label; out.arg = hit->arg; out.exe = hit->exe; out.title = hit->title; return out; }
+
+    // ---------- camera modes ----------
+    // dshow prints a line per format: "  vcodec=mjpeg  min s=1280x720 fps=5 max s=1280x720 fps=30" or "  pixel_format=yuyv422  min s=... max s=..." (libavdevice/dshow.c)
+    static Array<CamMode> parseDshowModes(const String& out) { Array<CamMode> r; for (auto& l : StringArray::fromLines(out)) { if (! l.contains("max s=")) continue; CamMode m; if (l.contains("vcodec=")) m.codec = l.fromFirstOccurrenceOf("vcodec=", false, false).upToFirstOccurrenceOf(" ", false, false).trim(); else if (l.contains("pixel_format=")) m.codec = l.fromFirstOccurrenceOf("pixel_format=", false, false).upToFirstOccurrenceOf(" ", false, false).trim(); else continue;
+            const String mx = l.fromFirstOccurrenceOf("max s=", false, false); m.w = mx.upToFirstOccurrenceOf("x", false, false).getIntValue(); m.h = mx.fromFirstOccurrenceOf("x", false, false).upToFirstOccurrenceOf(" ", false, false).getIntValue(); m.fps = mx.fromFirstOccurrenceOf("fps=", false, false).upToFirstOccurrenceOf(" ", false, false).getDoubleValue(); bool dup = false; for (auto& x : r) dup = dup || x.str() == m.str(); if (! dup && m.w > 0 && m.h > 0 && m.fps > 0) r.add(m); } return r; }
+    // avfoundation lists "  1280x720@[1.000000 30.000000]fps" under "Supported modes:" when asked for a size the camera does not have (libavdevice/avfoundation.m)
+    static Array<CamMode> parseAvfModes(const String& out) { Array<CamMode> r; for (auto& l : StringArray::fromLines(out)) { if (! l.contains("@[") || ! l.contains("]fps")) continue; const String head = l.upToFirstOccurrenceOf("@[", false, false).trim(); const String sz = head.containsChar(' ') ? head.fromLastOccurrenceOf(" ", false, false) : head; CamMode m;
+            m.w = sz.upToFirstOccurrenceOf("x", false, false).getIntValue(); m.h = sz.fromFirstOccurrenceOf("x", false, false).getIntValue(); m.fps = l.fromFirstOccurrenceOf("@[", false, false).fromFirstOccurrenceOf(" ", false, false).upToFirstOccurrenceOf("]", false, false).getDoubleValue(); bool dup = false; for (auto& x : r) dup = dup || x.str() == m.str(); if (! dup && m.w > 0 && m.h > 0 && m.fps > 0) r.add(m); } return r; }
+    Array<CamMode> camModes(const Src& s) { Array<CamMode> r; if (s.kind != "cam" || ! available()) return r; auto addOnce = [&r] (const CamMode& m) { for (auto& x : r) if (x.str() == m.str()) return; if (m.w > 0 && m.h > 0 && m.fps > 0) r.add(m); };
        #if JUCE_WINDOWS
-        if (s.kind == "cam") a.addArray({ "-f", "dshow", "-rtbufsize", "256M", "-i", "video=" + s.arg }); else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg.fromFirstOccurrenceOf("\t", false, false) : String("desktop") });
+        // dshow prints a line per format: "  vcodec=mjpeg  min s=1280x720 fps=5 max s=1280x720 fps=30" or "  pixel_format=yuyv422  min s=... max s=..."
+        r = parseDshowModes(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "dshow", "-list_options", "true", "-i", "video=" + s.arg })); ignoreUnused(addOnce);
        #elif JUCE_MAC
-        a.addArray({ "-f", "avfoundation", "-framerate", "30", "-capture_cursor", "1", "-i", s.arg + ":none" });
+        // avfoundation lists "Supported modes:  1280x720@[1.000000 30.000000]fps" when asked for a size the camera does not have
+        r = parseAvfModes(runAndRead({ ffmpeg.getFullPathName(), "-hide_banner", "-f", "avfoundation", "-video_size", "2x2", "-i", s.arg + ":none" })); ignoreUnused(addOnce);
+       #elif JUCE_LINUX
+        // asked straight from the driver: formats, sizes and frame intervals
+        int fd = ::open(s.arg.toRawUTF8(), O_RDWR | O_NONBLOCK); if (fd < 0) return r;
+        for (uint32 fi = 0; fi < 64; ++fi) { v4l2_fmtdesc fdsc; std::memset(&fdsc, 0, sizeof(fdsc)); fdsc.index = fi; fdsc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; if (::ioctl(fd, VIDIOC_ENUM_FMT, &fdsc) != 0) break; const uint32 pf = fdsc.pixelformat; const String codec = pf == V4L2_PIX_FMT_MJPEG ? "mjpeg" : pf == V4L2_PIX_FMT_YUYV ? "yuyv422" : pf == V4L2_PIX_FMT_H264 ? "h264" : pf == V4L2_PIX_FMT_NV12 ? "nv12" : String(); if (codec.isEmpty()) continue;
+            for (uint32 si = 0; si < 128; ++si) { v4l2_frmsizeenum fs; std::memset(&fs, 0, sizeof(fs)); fs.index = si; fs.pixel_format = pf; if (::ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &fs) != 0 || fs.type != V4L2_FRMSIZE_TYPE_DISCRETE) break; double best = 0;
+                for (uint32 ii = 0; ii < 32; ++ii) { v4l2_frmivalenum iv; std::memset(&iv, 0, sizeof(iv)); iv.index = ii; iv.pixel_format = pf; iv.width = fs.discrete.width; iv.height = fs.discrete.height; if (::ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &iv) != 0) break; if (iv.type == V4L2_FRMIVAL_TYPE_DISCRETE && iv.discrete.numerator > 0) best = std::max(best, (double) iv.discrete.denominator / iv.discrete.numerator); else if (iv.stepwise.min.numerator > 0) { best = std::max(best, (double) iv.stepwise.min.denominator / iv.stepwise.min.numerator); break; } }
+                CamMode m; m.w = (int) fs.discrete.width; m.h = (int) fs.discrete.height; m.fps = best > 0 ? std::round(best * 100) / 100 : 30; m.codec = codec; addOnce(m); } }
+        ::close(fd);
+       #endif
+        return r; }
+
+    void addInput(StringArray& a, const Src& s) const { tq(a, "512"); if (s.kind == "lavfi") { a.addArray({ "-f", "lavfi", "-i", s.arg }); return; }   /* lavfi: made-up pictures, for the tests */ const CamMode m = CamMode::parse(s.mode); const bool hasMode = s.kind == "cam" && m.w > 0;
+       #if JUCE_WINDOWS
+        if (s.kind == "cam") { a.addArray({ "-f", "dshow", "-rtbufsize", "256M" }); if (hasMode) { a.addArray({ "-video_size", String(m.w) + "x" + String(m.h), "-framerate", String(m.fps, m.fps == std::floor(m.fps) ? 0 : 3) }); if (m.compressed()) a.addArray({ "-vcodec", m.codec }); else if (m.codec.isNotEmpty()) a.addArray({ "-pixel_format", m.codec }); } a.addArray({ "-i", "video=" + s.arg }); }
+        else a.addArray({ "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", s.kind == "window" ? "title=" + s.arg.fromFirstOccurrenceOf("\t", false, false) : String("desktop") });
+       #elif JUCE_MAC
+        if (hasMode) a.addArray({ "-f", "avfoundation", "-framerate", String(m.fps, 3), "-video_size", String(m.w) + "x" + String(m.h), "-i", s.arg + ":none" });
+        else a.addArray({ "-f", "avfoundation", "-framerate", "30", "-capture_cursor", "1", "-i", s.arg + ":none" });
        #else
-        if (s.kind == "cam") a.addArray({ "-f", "v4l2", "-i", s.arg }); else a.addArray({ "-f", "x11grab", "-framerate", "30", "-i", s.arg });
+        if (s.kind == "cam") { a.addArray({ "-f", "v4l2" }); if (hasMode) a.addArray({ "-input_format", m.codec, "-video_size", String(m.w) + "x" + String(m.h), "-framerate", String(m.fps, m.fps == std::floor(m.fps) ? 0 : 2) }); a.addArray({ "-i", s.arg }); }
+        else a.addArray({ "-f", "x11grab", "-framerate", "30", "-i", s.arg });
        #endif
     }
-    // One picture source as a filter graph pad. Windows windows with gfxcapture are a source filter inside the graph (it does not open as an -i input), the rest are ffmpeg inputs.
-    String srcPad(StringArray& a, String& pre, int& idx, const Src& s, const char* tag) const {
+    // One picture source as a filter graph pad. Windows windows with gfxcapture are a source filter inside the graph (it does not open as an -i input), web pages come from their layer pipe, the rest are ffmpeg inputs.
+    String srcPad(StringArray& a, String& pre, int& idx, const Src& s, const char* tag) {
+        if (s.kind == "web") { if (auto* p = web.forName(String("web_") + tag)) { p->pipe->addInput(a, tqIn); return "[" + String(idx++) + ":v]"; } pre << "color=c=black@0:s=1280x720:r=15,format=rgba[w" << tag << "];"; return "[w" + String(tag) + "]"; }
        #if JUCE_WINDOWS
         if (s.kind == "window" && gfx) { pre << "gfxcapture=hwnd=" << s.arg.upToFirstOccurrenceOf("\t", false, false) << ":max_framerate=30:capture_cursor=1,hwdownload,format=bgra[g" << tag << "];"; return "[g" + String(tag) + "]"; }
        #endif
         addInput(a, s); return "[" + String(idx++) + ":v]"; }
     static String esc(String t) { return t.replace("\\", "/").replace(":", "\\:").replace("'", "").replace("%", "").replace(",", " ").replace(";", " "); }
-    StringArray command(const File& recFile) { StringArray a { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "warning", "-y" }; const bool out = recFile != File() || streaming; const int nt = jlimit(1, 4, tracks.size()); int vi = 0;
+    // keying for one picture; "remove still background" needs the backgroundkey filter (ffmpeg 6.0 and later) and skips the first pictures while the camera settles
+    bool bgKey = false;
+    String keyF(const Src& s) const { if (s.key == 4) return bgKey ? "select=gte(n\\,20)," + s.keyFilter() : String(); return s.keyFilter(); }
+    static String chain(const StringArray& f) { StringArray g; for (auto& x : f) if (x.isNotEmpty()) g.add(x); return g.joinIntoString(","); }
+
+    // ---------- encoders ----------
+    std::map<String, bool> encOk; std::map<String, String> encWhy; CriticalSection encLock;
+    bool encWorks(const String& name) { if (name == "libx264") return true; const ScopedLock sl(encLock); auto it = encOk.find(name); if (it != encOk.end()) return it->second; String why; const bool ok = available() && Encoders::probe(ffmpeg, name, &why); encOk[name] = ok; encWhy[name] = why; return ok; }
+    bool encKnown(const String& name) { const ScopedLock sl(encLock); return encOk.count(name) > 0; }
+    String pickEncoder() { if (encPref == 2) return "libx264"; for (auto& c : Encoders::candidates()) if (c.gpu && encWorks(c.name)) return c.name; return "libx264"; }
+    static String encLabel(const String& name) { for (auto& c : Encoders::candidates()) if (c.name == name) return c.label; return name; }
+    // probes the graphics card encoders in the background, once, so GO LIVE does not wait for it
+    struct EncProbe : Thread { Video& v; EncProbe(Video& vv) : Thread("encoder check"), v(vv) {} void run() override { for (auto& c : Encoders::candidates()) { if (threadShouldExit()) return; if (c.gpu) v.encWorks(c.name); } } } encProbe { *this };
+    // streaming and the replay share one encode; recording gets its own (it keeps more quality)
+    StringArray liveArgs(const String& enc) const { if (enc == "libx264") return { "-c:v", "libx264", "-preset", "veryfast", "-b:v", String(kbps) + "k", "-maxrate", String(kbps) + "k", "-bufsize", String(kbps * 2) + "k", "-g", "60", "-pix_fmt", "yuv420p" }; return Encoders::args(enc, kbps); }
+    StringArray recArgs(const String& enc) const { if (enc == "libx264") return { "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p" }; return Encoders::args(enc, std::max(kbps * 2, 10000)); }
+
+    // ---------- stream destinations and the replay buffer ----------
+    Array<Dest> liveDests() const { Array<Dest> r; for (auto& d : dests) if (d.on && (d.valid() || (allowFileDests && d.url().isNotEmpty()))) r.add(d); return r; }
+    static File replayDir() { return Engine::dataDir().getChildFile("replay"); }
+    int replayWrap() const { return replaySec / 2 + 6; }
+    void clearReplay() { for (auto& f : replayDir().findChildFiles(File::findFiles, false, "replay*.ts")) f.deleteFile(); }
+    String teeSlaves(const Array<Dest>& D) const { StringArray sl;
+        for (auto& d : D) sl.add(teeEscape("[f=flv:onfail=ignore:use_fifo=1:fifo_options=drop_pkts_on_overflow=1\\:attempt_recovery=1\\:recovery_wait_time=2\\:max_recovery_attempts=0\\:restart_with_keyframe=1]" + d.url()));
+        if (replayOn) sl.add(teeEscape("[f=segment:onfail=ignore:use_fifo=1:fifo_options=drop_pkts_on_overflow=1:segment_time=2:segment_wrap=" + String(replayWrap()) + ":reset_timestamps=1:segment_format=mpegts:bsfs/v=dump_extra=freq=keyframe]" + replayDir().getChildFile("replay%03d.ts").getFullPathName().replace("\\", "/")));
+        return sl.joinIntoString("|"); }
+
+    StringArray command(const File& recFile) { StringArray a { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "warning", "-y" }; const bool rec = recFile != File(); const Array<Dest> D = streaming ? liveDests() : Array<Dest>(); const bool live = ! D.isEmpty() || replayOn, out = rec || live; const int nt = jlimit(1, 4, tracks.size()); int vi = 0;
+        const String enc = encUsed.isEmpty() ? String("libx264") : encUsed; if (out) a.addArray(Encoders::globalArgs(enc));
         if (out) { tq(a, "1024"); a.addArray({ "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i", "pipe:0" }); vi = 1; }
         String fc, pre; int idx = vi; String mref; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); mref = "[" + String(idx++) + ":v]"; } else mref = srcPad(a, pre, idx, mainSrc, "m");
-        fc << mref << "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg]"; String cur = "bg";
-        if (pipSrc.kind != "none") { const String pref = srcPad(a, pre, idx, pipSrc, "p"); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (corner == 0 || corner == 2) ? "24" : "W-w-24", y = corner < 2 ? "24" : "H-h-24"; fc << ";" << pref << "scale=" << pw << ":-2[pip];[" << cur << "][pip]overlay=" << x << ":" << y << "[v1]"; cur = "v1"; }
-        if (thirdSrc.kind != "none") { const String tref = srcPad(a, pre, idx, thirdSrc, "t"); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560, c3 = 3 - corner; const String x = (c3 == 0 || c3 == 2) ? "24" : "W-w-24", y = c3 < 2 ? "24" : "H-h-24"; fc << ";" << tref << "scale=" << pw << ":-2[pip3];[" << cur << "][pip3]overlay=" << x << ":" << y << "[v1b]"; cur = "v1b"; }
+        const String mkey = keyF(mainSrc); fc << mref << chain({ mainSrc.cropFilter(), mkey, "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2" + String(mkey.isNotEmpty() ? ":color=black@0" : ""), "setsar=1,fps=30" });
+        if (mkey.isNotEmpty()) { pre << "color=c=0x040908:s=1280x720:r=30[mbase];"; fc << "[mk];[mbase][mk]overlay=0:0:format=auto,format=yuv420p[bg]"; } else fc << "[bg]"; String cur = "bg";
+        auto small = [&] (const Src& s, const char* tag, int cn) { const String ref = srcPad(a, pre, idx, s, tag); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (cn == 0 || cn == 2) ? "24" : "W-w-24", y = cn < 2 ? "24" : "H-h-24";
+            const String sc = s.full ? String("scale=1280:720:force_original_aspect_ratio=decrease") : "scale=" + String(pw) + ":-2"; const String nxt = String("v_") + tag;
+            fc << ";" << ref << chain({ s.cropFilter(), sc, keyF(s) }) << "[o" << tag << "];[" << cur << "][o" << tag << "]overlay=" << (s.full ? String("(W-w)/2:(H-h)/2") : x + ":" + y) << ":format=auto[" << nxt << "]"; cur = nxt; };
+        if (pipSrc.kind != "none") small(pipSrc, "p", corner); if (thirdSrc.kind != "none") small(thirdSrc, "t", 3 - corner);
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
-        tq(a, "64"); a.addArray({ "-f", "rawvideo", "-pix_fmt", "rgba", "-s", String(FXW) + "x" + String(FXH), "-framerate", "15", "-i", fxPipe.path }); fc << ";[" << idx << ":v]scale=1280:720[fxl];[" << cur << "][fxl]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
+        fxPipe.addInput(a, tqIn); fc << ";[" << cur << "][" << idx << ":v]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
         const bool camFile = vcam && camDev.isNotEmpty(), camBig = vcam && ! camFile;   // camFile: Linux, ffmpeg writes to the loopback device itself. camBig: Windows, the app passes big pictures on
-        const int nOutV = 1 + (recFile != File() ? 1 : 0) + (streaming ? 1 : 0) + (camFile ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (recFile != File()) fc << "[vrec]"; if (streaming) fc << "[vstr]"; if (camFile) fc << "[vcamo]"; if (camBig) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
-        if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && streaming && recFile != File() ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");
+        const int nOutV = 1 + (rec ? 1 : 0) + (live ? 1 : 0) + (camFile ? 1 : 0); fc << ";[" << cur << "]split=" << nOutV << "[vp0]"; if (rec) fc << "[vrec]"; if (live) fc << "[vstr]"; if (camFile) fc << "[vcamo]"; if (camBig) fc << ";[vp0]fps=15,format=bgra[prev]"; else fc << ";[vp0]fps=10,scale=" << PW << ":" << PH << "[prev]";
+        const bool gpu = enc != "libx264"; if (gpu && rec) fc << ";[vrec]" << Encoders::tailFilter(enc) << "[vrecE]"; if (gpu && live) fc << ";[vstr]" << Encoders::tailFilter(enc) << "[vstrE]";
+        if (out) for (int t = 0; t < nt; ++t) fc << ";[0:a]pan=stereo|c0=c" << t * 2 << "|c1=c" << t * 2 + 1 << (t == 0 && live && rec ? ",asplit=2[a0][as]" : "[a" + String(t) + "]");
         a.addArray({ "-filter_complex", pre + fc });
-        if (recFile != File()) { a.addArray({ "-map", "[vrec]" }); for (int t = 0; t < nt; ++t) a.addArray({ "-map", "[a" + String(t) + "]" }); a.addArray({ "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", recFile.getFullPathName() }); }
-        if (streaming) a.addArray({ "-map", "[vstr]", "-map", recFile != File() ? "[as]" : "[a0]", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-f", "flv", streamUrl });
+        if (rec) { a.addArray({ "-map", gpu ? "[vrecE]" : "[vrec]" }); for (int t = 0; t < nt; ++t) a.addArray({ "-map", "[a" + String(t) + "]" }); a.addArray(recArgs(enc)); a.addArray({ "-c:a", "aac", "-b:a", "192k", recFile.getFullPathName() }); }
+        if (live) { a.addArray({ "-map", gpu ? "[vstrE]" : "[vstr]", "-map", rec ? "[as]" : "[a0]" }); a.addArray(liveArgs(enc)); a.addArray({ "-c:a", "aac", "-b:a", "160k", "-ar", "48000" });
+            if (D.size() == 1 && ! replayOn) a.addArray({ "-f", "flv", D[0].url() });   // one site: the plain path, as before
+            else a.addArray({ "-flags:v", "+global_header", "-flags:a", "+global_header", "-f", "tee", teeSlaves(D) }); }
         if (camFile) a.addArray({ "-map", "[vcamo]", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-f", camFmt, camDev });
         a.addArray({ "-map", "[prev]", "-f", "rawvideo", "-pix_fmt", camBig ? "bgra" : "rgb24", "pipe:1" }); return a; }
     static constexpr const char* noLoopback = "No v4l2loopback camera device was found";
@@ -213,9 +278,14 @@ public:
         if (cam) { smwCamStop(cam); cam = nullptr; }
        #endif
     }
-    void stopAll() { wanted = false; fxPipe.stopNow(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopThread(3000); feeder.stopThread(2000); status = "off"; }
+    void stopPipes() { fxPipe.stopNow(); for (auto* p : web.pages) if (p->pipe) p->pipe->stopNow(); }
+    void stopAll() { wanted = false; stopPipes(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; proc.stop(); stopThread(3000); feeder.stopThread(2000); status = "off"; if (replayOn) clearReplay(); }
+    // the web pages wanted by the three picture slots; the browser is (re)started only when they change
+    void syncWeb() { StringArray urls, names; Array<bool> clr; const Src* sl[3] = { &mainSrc, &pipSrc, &thirdSrc }; const char* tg[3] = { "m", "p", "t" }; for (int i = 0; i < 3; ++i) if (sl[i]->kind == "web") { urls.add(sl[i]->arg); clr.add(sl[i]->webClear); names.add(String("web_") + tg[i]); }
+        if (urls.isEmpty()) { web.stop(); return; } if (web.wants(urls, clr)) web.start(urls, clr, names); }
+    bool usesWeb() const { return mainSrc.kind == "web" || pipSrc.kind == "web" || thirdSrc.kind == "web"; }
     // (re)starts ffmpeg with the current choices. Preview runs whenever the video side is open.
-    String restart(bool preview) { const bool rec = recording, str = streaming; stopAll(); recording = rec; streaming = str; if (! preview && ! rec && ! str && ! vcam) { camOff(); return {}; }
+    String restart(bool preview) { const bool rec = recording, str = streaming; stopAll(); recording = rec; streaming = str; if (! preview && ! rec && ! str && ! vcam) { camOff(); web.stop(); return {}; }
        #if JUCE_WINDOWS
         if (vcam && ! cam) { String err; cam = smwCamStart(1280, 720, SMW_CAM_CLSID, err); if (! cam) { vcam = false; return err; } } else if (! vcam) camOff();
         camDev = {};
@@ -225,12 +295,34 @@ public:
         camDev = {}; if (vcam) { vcam = false; return "The virtual camera works on Windows 11 and Linux only, for now"; }
        #endif
         const bool camBig = vcam && camDev.isEmpty(); fw = camBig ? 1280 : PW; fh = camBig ? 720 : PH; bpp = camBig ? 4 : 3; if (! available()) { recording = streaming = false; return "ffmpeg was not found, so pictures cannot run"; }
-        if (str && ! streamUrl.startsWith("rtmp")) { streaming = false; return "Set the stream address first (STREAM SETUP)"; }
+        if (str && liveDests().isEmpty()) { streaming = false; return "Add a site with its stream key first (STREAM SETUP)"; }
         File rf; if (rec) { File dir = File::getSpecialLocation(File::userMoviesDirectory).getChildFile("Streameowr"); dir.createDirectory(); rf = dir.getChildFile("Streameowr " + Time::getCurrentTime().formatted("%Y-%m-%d %H.%M.%S") + ".mkv"); lastFile = rf.getFullPathName(); }
-        if (rec || str) { auto& t = e.taps[0]; t.fifo.reset(); const int nt = jlimit(1, 4, tracks.size()); for (int i = 0; i < 4; ++i) t.outs[i] = i < tracks.size() ? tracks[i] : 0; t.n = nt; t.on = true; }
-        fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread();
-        if (! proc.start(command(rf), logFile())) { fxPipe.stopNow(); recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
-        wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" + (camDev.isNotEmpty() ? " (" + camDev + ")" : String()) : String()); if (rec || str) feeder.startThread(); startThread(); return {}; }
+        const bool live = str || replayOn; encUsed = (rec || live) ? pickEncoder() : String(); if (replayOn) { replayDir().createDirectory(); clearReplay(); }
+        if (rec || live) { auto& t = e.taps[0]; t.fifo.reset(); const int nt = jlimit(1, 4, tracks.size()); for (int i = 0; i < 4; ++i) t.outs[i] = i < tracks.size() ? tracks[i] : 0; t.n = nt; t.on = true; }
+        syncWeb(); for (auto& d : dests) d.status = {};
+        fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread(); for (auto* p : web.pages) if (p->pipe) p->pipe->startThread();
+        if (! proc.start(command(rf), logFile())) { stopPipes(); recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
+        wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" + (camDev.isNotEmpty() ? " (" + camDev + ")" : String()) : String()) + (replayOn ? " + replay" : String()) + (encUsed.isNotEmpty() ? dot2() + (encUsed == "libx264" ? String("processor") : encUsed.fromFirstOccurrenceOf("_", false, false).toUpperCase()) : String());
+        if (rec || live) feeder.startThread(); startThread(); return usesWeb() ? web.error() : String(); }
+    static String dot2() { return String::fromUTF8(" \xc2\xb7 "); }
+    // per site: what the ffmpeg messages say about it (read from the picture log)
+    void pollDests() { if (! streaming || ! wanted) return; const String log = logFile().loadFileAsString().getLastCharacters(20000); const StringArray ll = StringArray::fromLines(log);
+        for (auto& d : dests) { if (! d.on) { d.status = "off"; continue; } const String host = URL(d.server).getDomain(); String st = "sending"; for (auto& l : ll) if (host.isNotEmpty() && l.contains(host)) { if (l.containsIgnoreCase("error") || l.containsIgnoreCase("failed") || l.containsIgnoreCase("refused")) st = "trouble, trying again"; } d.status = st; } }
+
+    // ---------- replay: the last seconds, written from the segments on disk into one file ----------
+    std::atomic<int> saving { 0 };
+    bool replayRunning() const { return wanted && replayOn; }
+    // copies the newest segments aside (the ring keeps writing), joins them with the concat demuxer without encoding again
+    String saveReplayNow(File& outFile) { auto segs = replayDir().findChildFiles(File::findFiles, false, "replay*.ts"); if (segs.isEmpty()) return "The replay has nothing yet";
+        std::sort(segs.begin(), segs.end(), [] (const File& x, const File& y) { return x.getLastModificationTime() < y.getLastModificationTime(); }); const int want = replaySec / 2 + 1; while (segs.size() > want) segs.remove(0);
+        const File stage = Engine::dataDir().getChildFile("replay-save"); stage.deleteRecursively(); stage.createDirectory(); StringArray lines; int n = 0; for (auto& f : segs) { if (f.getSize() < 1000) continue; const File c = stage.getChildFile("part" + String(n++).paddedLeft('0', 3) + ".ts"); if (f.copyFileTo(c)) lines.add(concatLine(c)); }
+        if (lines.isEmpty()) return "The replay has nothing yet"; const File list = stage.getChildFile("list.txt"); list.replaceWithText(lines.joinIntoString("\n") + "\n");
+        if (outFile == File()) { File dir = File::getSpecialLocation(File::userMoviesDirectory).getChildFile("Streameowr"); dir.createDirectory(); outFile = dir.getChildFile("Replay " + Time::getCurrentTime().formatted("%Y-%m-%d %H.%M.%S") + ".mp4"); }
+        ChildProcess c; if (! c.start(StringArray { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list.getFullPathName(), "-c", "copy", "-movflags", "+faststart", outFile.getFullPathName() }, ChildProcess::wantStdOut | ChildProcess::wantStdErr)) return "Could not start ffmpeg";
+        const String o = c.readAllProcessOutput(); c.waitForProcessToFinish(60000); stage.deleteRecursively(); if (! outFile.existsAsFile() || outFile.getSize() < 2000) return "The replay could not be saved: " + o.trim().substring(0, 100); return {}; }
+    void saveReplay(std::function<void(String)> done) { if (! replayRunning()) { done("Switch REPLAY on first, it keeps the last " + String(replaySec) + " seconds"); return; } if (saving.load() > 0) { done("A replay is being saved already"); return; } ++saving;
+        Thread::launch([this, done] { File f; const String err = saveReplayNow(f); const String msg = err.isNotEmpty() ? err : "Replay saved: " + f.getFileName(); MessageManager::callAsync([done, msg] { done(msg); }); --saving; }); }
+
     void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; while (! threadShouldExit()) { const int r = proc.read(buf.data() + got, (int) std::min<size_t>(buf.size() - got, (size_t) 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
            #if JUCE_WINDOWS
             if (bpp == 4 && cam) smwCamFrame(cam, buf.data());
