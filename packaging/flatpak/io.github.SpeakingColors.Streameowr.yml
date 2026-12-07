@@ -37,6 +37,7 @@ modules:
       - --enable-vaapi
       - --enable-libdrm
       - --enable-libxcb
+      - --enable-libfreetype
       - --disable-doc
       - --disable-debug
       - --disable-ffplay

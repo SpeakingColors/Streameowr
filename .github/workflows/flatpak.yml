@@ -42,12 +42,12 @@ jobs:
           w=wave.open('/tmp/t440.wav','wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
           w.writeframes(b''.join(struct.pack('<hh',int(8000*math.sin(2*math.pi*440*i/48000)),int(8000*math.sin(2*math.pi*440*i/48000))) for i in range(48000*20))); w.close()
           PY
-          (pw-play /tmp/t440.wav >/dev/null 2>&1 &); sleep 1
+          ( while :; do pw-play /tmp/t440.wav; done >/dev/null 2>&1 & ); sleep 1
           echo "== which tools are inside"; flatpak run --command=sh $ID -c 'which ffmpeg pw-record pw-dump pw-link; ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx264|nvenc|vaapi" | head -5'
           echo "== sandbox view"; flatpak run --command=sh $ID -c 'echo RT=$XDG_RUNTIME_DIR; ls $XDG_RUNTIME_DIR | head -8; pw-dump 2>&1 | head -c 200; echo; pw-record --help >/dev/null 2>&1 && echo pw-record-runs'
-          echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA | tail -25
           echo "== capture test"; xvfb-run -a flatpak run $ID --loopbacktest 2>&1 | grep -v ALSA | tail -12
-          pkill pw-play; pkill wireplumber; pkill pipewire
+          echo "== self test"; xvfb-run -a flatpak run $ID --selftest 2>&1 | grep -v ALSA | tail -25
+          pkill -f 'while :'; pkill pw-play; pkill wireplumber; pkill pipewire
           EOS
           chmod +x t.sh
           sudo mkdir -p /run/user/$(id -u); sudo chown $(id -u):$(id -g) /run/user/$(id -u); sudo chmod 700 /run/user/$(id -u)
