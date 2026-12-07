@@ -114,7 +114,11 @@ public:
     Param* add(const String& id, const String& label, float mn, float mx, float def, const String& unit = {}, bool lg = false, bool tog = false, bool trig = false) {
         auto* p = params.add(new Param()); p->id = id; p->label = label; p->mn = mn; p->mx = mx; p->def = def; p->unit = unit; p->log = lg; p->tog = tog; p->trig = trig; p->v = def; pmap[id.toStdString()] = p; return p; }
     Param* P(const String& id) { auto it = pmap.find(id.toStdString()); return it == pmap.end() ? nullptr : it->second; }
-    static File dataDir() { auto d = File::getSpecialLocation(File::userApplicationDataDirectory)
+    static File dataDir() { File base = File::getSpecialLocation(File::userApplicationDataDirectory);
+       #if JUCE_LINUX
+        { const String x = SystemStats::getEnvironmentVariable("XDG_CONFIG_HOME", {}); if (File::isAbsolutePath(x)) base = File(x); }   // inside a Flatpak only this folder is kept between runs
+       #endif
+        auto d = base
        #if JUCE_MAC
         .getChildFile("Application Support")
        #endif

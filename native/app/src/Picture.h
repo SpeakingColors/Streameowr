@@ -83,7 +83,7 @@ struct LayerPipe : Thread { const int W, H; std::vector<uint8> frame; CriticalSe
     }
    #if ! JUCE_WINDOWS
     // the named pipe must exist before ffmpeg is started, so it is made here and not on the thread (that was a race)
-    void startThread() { ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; Thread::startThread(); }
+    void startThread() { stopThread(3000); ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; Thread::startThread(); }
    #endif
     // ffmpeg counts the pictures at 15 a second; they are written a little faster so the layer never holds the program picture back
     void run() override { std::vector<uint8> local(frame.size());
