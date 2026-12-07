@@ -4,7 +4,7 @@
 //                 shows the app's output streams (all of them: a browser opens one per tab), and pw-link links each stream's
 //                 output ports to our recorder. The app's links to the speakers stay as they are, so what the user hears does
 //                 not change. A link goes away with the stream; new streams are linked on the next look.
-//   system sound: pw-record with stream.capture.sink = true records the monitor of the default output, and follows it.
+//   system sound: the same, but every stream that is not ours is linked, so Streameowr's own output is never in it.
 // PulseAudio (pactl, parec), used where the PipeWire tools are missing:
 //   one app:      parec --monitor-stream=<sink input> (one stream at a time, the newest one of the app).
 //   system sound: parec from @DEFAULT_MONITOR@.
@@ -112,8 +112,8 @@ std::vector<std::string> appsOf(const Graph& g) { std::vector<std::string> r; fo
 
 std::vector<std::string> recordArgs(bool system, const std::string& capName, int sinkInput) { const auto& e = env(); const std::string rate = std::to_string(kRate);
     if (e.pw) { std::vector<std::string> a { e.pwRecord, "--rate", rate, "--channels", "2", "--format", "f32" };
-        const std::string props = "{ node.name = \"" + capName + "\" media.name = \"Streameowr capture\" node.description = \"Streameowr capture\"" + std::string(system ? " stream.capture.sink = true" : " node.autoconnect = false") + " }";
-        if (! system) { a.push_back("--target"); a.push_back("0"); } a.push_back("-P"); a.push_back(props); a.push_back("-"); return a; }
+        const std::string props = "{ node.name = \"" + capName + "\" media.name = \"Streameowr capture\" node.description = \"Streameowr capture\"" + std::string(" node.autoconnect = false") + " }";
+        a.push_back("--target"); a.push_back("0"); a.push_back("-P"); a.push_back(props); a.push_back("-"); return a; }
     std::vector<std::string> a { e.parec, "--format=float32le", "--rate=" + rate, "--channels=2", "--raw", "--latency-msec=40", "--client-name=Streameowr capture" };
     if (system) a.push_back("--device=@DEFAULT_MONITOR@"); else a.push_back("--monitor-stream=" + std::to_string(sinkInput)); return a; }
 }
@@ -135,12 +135,11 @@ struct SmwLoopL { std::string app; std::thread th; std::atomic<bool> quit { fals
             const juce::uint32 now = juce::Time::getMillisecondCounter();
             if (e.pw) {
                 if (! child.running() && child.fd < 0) { if (! child.start(recordArgs(system, capName, -1))) { state.store(4); sleepMs(2000); continue; } started = now; lastLook = 0; }
-                const juce::uint32 every = now - started < 3000 ? 250 : 1000;
+                const juce::uint32 every = now - started < 3000 ? 250 : system ? 500 : 1000;
                 if (lastLook == 0 || now - lastLook > every) { lastLook = now; const Graph g = snapshot(capName);
-                    if (system) { bool own = false; for (auto& s : g.streams) if (s.pid == (int) ::getpid()) for (auto& p : s.ports) for (auto& l : g.links) if (l.first == p.first && (g.defaultSink < 0 || (g.portNode.count(l.second) && g.portNode.at(l.second) == g.defaultSink))) own = true; state.store(own ? 2 : 1); }
-                    else if (g.ok) { bool found = false; for (auto& s : g.streams) { if (s.name != app || isUs(s.pid)) continue; found = true;
+                    if (g.ok) { bool found = false; for (auto& s : g.streams) { if ((! system && s.name != app) || isUs(s.pid)) continue; found = true;
                             for (auto& l : wantedLinks(s, g.capFL, g.capFR)) if (! g.links.count(l)) { bool ok = false; runTool({ e.pwLink, std::to_string(l.first), std::to_string(l.second) }, ok, 2000); } }
-                        state.store(found ? 1 : 0); } }
+                        state.store(system || found ? 1 : 0); } }
             }
             else if (e.pulse) {
                 if (lastLook == 0 || now - lastLook > 1000) { lastLook = now; const Graph g = snapshot({});
@@ -212,7 +211,7 @@ int smwLoopSelfTest(std::string& rep) { int bad = 0; String r;
     const bool nOk = normName("Spotify.EXE") == "spotify" && normName("firefox") == "firefox"; r << ", names " << (nOk ? "ok" : "WRONG"); bad += nOk ? 0 : 1;
     auto join = [] (const std::vector<std::string>& a) { std::string s; for (auto& x : a) s += x + " "; return s; };
     const auto& e = env(); const std::string ra = join(recordArgs(false, "cap", 7)), rs = join(recordArgs(true, "cap", -1));
-    bool argsOk = true; if (e.pw) argsOk = ra.find("--target 0") != std::string::npos && ra.find("node.autoconnect = false") != std::string::npos && rs.find("stream.capture.sink = true") != std::string::npos && rs.find("--target") == std::string::npos && ra.find("--format f32") != std::string::npos;
+    bool argsOk = true; if (e.pw) argsOk = ra.find("--target 0") != std::string::npos && ra.find("node.autoconnect = false") != std::string::npos && rs.find("--target 0") != std::string::npos && rs.find("stream.capture.sink") == std::string::npos && ra.find("--format f32") != std::string::npos;
     else if (e.pulse) argsOk = ra.find("--monitor-stream=7") != std::string::npos && rs.find("@DEFAULT_MONITOR@") != std::string::npos && ra.find("--raw") != std::string::npos;
     r << ", command " << (argsOk ? "ok" : "WRONG"); bad += argsOk ? 0 : 1;
     r << "; tools here: " << (e.pw ? "PipeWire" : e.pulse ? "PulseAudio" : ("none (" + e.why + ")").c_str()); rep = r.toStdString(); return bad; }
