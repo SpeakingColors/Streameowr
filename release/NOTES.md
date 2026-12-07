@@ -13,6 +13,7 @@ Test build of the Streameowr app for Windows, macOS and Linux.
 - Several sites at once from one encode (Twitch, YouTube, Kick, Facebook, your own), each on or off; one failing does not stop the others. Keys are masked.
 - Replay: keeps the last 15 to 120 seconds; SAVE REPLAY (button or pad, so MIDI too) writes them to your Videos folder.
 - Picture scenes: the whole picture layout under a name, from a menu, a pad, or inside audio scenes.
+- Fixed: on Windows, stopping a recording ended ffmpeg by force, so the end of the file (or, for a short one, all of it) was lost. ffmpeg now gets its sound through a pipe of its own and is told to quit like pressing q, and it closes the file itself. The picture test checks that a 3 second recording plays back.
 
 **Tested so far (0.10.0)**
 - On Linux with ffmpeg 6.1: the picture parts of the self test, run for real: a short recording, green screen keying of a test card, still background removal, a Screen through the layer pipe, a web page through headless Chrome (see-through checked by colour), two sites at once through tee (two files stand in for RTMP) plus the replay ring, and a saved replay that plays back. The same picture test runs in the Windows build with the shipped ffmpeg, on a machine without a graphics card.
