@@ -74,7 +74,9 @@ struct SmwLoopM { std::string app; std::atomic<bool> quit { false }, done { fals
         if (AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef) desc, &agg) != noErr || agg == kAudioObjectUnknown) { agg = kAudioObjectUnknown; close(); return 4; }
         Float64 sr = f.mSampleRate; AudioObjectPropertyAddress ra { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }; if (sr > 0) AudioObjectSetPropertyData(agg, &ra, 0, nullptr, sizeof(sr), &sr);
         Float64 now = 0; getProp(agg, kAudioDevicePropertyNominalSampleRate, now); rate.store(now > 1000 ? now : (sr > 1000 ? sr : 48000.0));
-        // The first time, this is where macOS asks the user for permission (and may wait for the answer).
+        // The first time, this is where macOS asks the user for permission (and may wait for the answer): until then the
+        // channel says "no permission", which points the user at the question.
+        state.store(5);
         if (AudioDeviceCreateIOProcID(agg, &SmwLoopM::ioProc, this, &proc) != noErr || ! proc) { proc = nullptr; close(); return 4; }
         // Without the permission the tap's description can be read but not written back (the check Chromium uses).
         { AudioObjectPropertyAddress da { kAudioTapPropertyDescription, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }; void* got = nullptr; UInt32 size = sizeof(got);
