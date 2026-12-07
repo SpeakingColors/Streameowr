@@ -25,7 +25,8 @@ jobs:
           ver="${TAGIN#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
       - name: Build
         run: |
-          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build packaging/flatpak/$ID.yml
+          code=0; flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build packaging/flatpak/$ID.yml > build.log 2>&1 || code=$?
+          if [ "$code" -ne 0 ]; then echo "::error::flatpak-builder exit $code: $(grep -n -i -E 'error|failed|not found|No such|Dependency|Unknown option' build.log | tail -n 12 | tr '\r\n' '  ' | tail -c 2500) LAST: $(tail -n 8 build.log | tr '\r\n' '  ' | tail -c 900)"; exit "$code"; fi
           mkdir -p out; flatpak build-bundle repo out/Streameowr-linux.flatpak $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
           ls -l out
       - name: Test inside the sandbox
