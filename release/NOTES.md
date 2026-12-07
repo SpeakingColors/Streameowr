@@ -5,6 +5,18 @@ Test build of the Streameowr app for Windows, macOS and Linux.
 - macOS: needs macOS 14.2 or later (Apple's audio taps, nothing to install). The first time, macOS asks whether Streameowr may record system audio. System sound leaves out Streameowr's own output.
 - Linux: works with PipeWire's own tools (pw-record, pw-link, pw-dump), with all of an app's streams at once (a browser's tabs), and falls back to the PulseAudio tools (pactl, parec). Inside a Flatpak, or without the tools, the choices are greyed out with the reason. System sound includes Streameowr's own output when it plays on the same output, and says so.
 - Tested: on Linux in a PipeWire 1.0.5 session with test tones (one app, system sound, an app that quits and comes back, the PulseAudio fallback); the macOS code is built and checked on the CI Mac. Not yet tried: real sound and the permission question on a real Mac, and a real Linux desktop.
+- Graphics card video encoding: STREAM SETUP, ENCODER: AUTO (default), GRAPHICS CARD or PROCESSOR. Auto uses NVIDIA NVENC, AMD AMF or Intel Quick Sync on Windows, VideoToolbox on a Mac, NVENC or VA-API on Linux, when a tiny test encode works, else the processor (x264). Bitrate: 2500, 4500, 6000 or 8000 kbps.
+- Webcam size and frame rate: the camera's modes are listed (ADJUST..., CAMERA MODE) and the best 1920 x 1080 or 1280 x 720 at 30 a second is picked by itself, as MJPEG when the camera offers it. A C920 no longer stays at 640 x 480.
+- Green screen, blue screen, custom colour, or removing a still background without a green screen, with similarity, smooth and crop, so your face and body can sit over the game.
+- Web pages as pictures: StreamElements and Streamlabs alerts and chat, see-through, drawn in the background by Chrome, Edge or Chromium.
+- Screens: Starting soon, Be right back, Break, Paused, Welcome, Thanks for watching, with title, sub text, colours, background, countdown and animation, a full screen editor, and pads that show them. They switch without restarting the picture.
+- Several sites at once from one encode (Twitch, YouTube, Kick, Facebook, your own), each on or off; one failing does not stop the others. Keys are masked.
+- Replay: keeps the last 15 to 120 seconds; SAVE REPLAY (button or pad, so MIDI too) writes them to your Videos folder.
+- Picture scenes: the whole picture layout under a name, from a menu, a pad, or inside audio scenes.
+
+**Tested so far (0.10.0)**
+- On Linux with ffmpeg 6.1: the picture parts of the self test, run for real: a short recording, green screen keying of a test card, still background removal, a Screen through the layer pipe, a web page through headless Chrome (see-through checked by colour), two sites at once through tee (two files stand in for RTMP) plus the replay ring, and a saved replay that plays back. The same picture test runs in the Windows build with the shipped ffmpeg, on a machine without a graphics card.
+- Not tested on real machines: graphics card encoders on real NVIDIA, AMD, Intel and Apple hardware; camera modes with a real C920; web pages on Windows and macOS desktops; streaming to real sites; how the Screens look on a real stream.
 
 **New in 0.9.2**
 - Windows: a browser (a YouTube video, a web page), a game or any other window drawn by the graphics card can now be a picture. The app uses Windows' own window capture (Windows.Graphics.Capture), which sees those windows where the old method showed black, and it follows the window itself, so a tab whose title keeps changing still works. The window list now shows the program name too, for example "(chrome)".

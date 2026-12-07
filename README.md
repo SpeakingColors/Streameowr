@@ -12,24 +12,24 @@ A streamer's mixer, sound pad board and picture desk in one window. Part of the 
 - **Routing view** in plain rows: where each input comes from, which outputs it feeds, and under which name each output shows up in OBS, Streamlabs, Discord or a DAW.
 - **Sound pads**: drop a sound on a pad, click again and again to restart it, right click for rename, mode, colour and a visual effect.
 - **MIDI learn**: press MIDI, click any control, move something on your controller.
-- **Video side**: game and camera pictures, plus a program picture with a movable webcam box, text and visual effects.
+- **Video side**: game and camera pictures, plus a program picture with a webcam box, green screen, web page overlays, text, Screens and visual effects; recording, streaming to several sites, replay.
 - Scenes store the whole desk. Three colour themes. Resizable from every side and corner.
 
 ## Status
 
-Version 0.9 is a test build of the real app (Windows, macOS, Linux): mixer, effects, pads, picture desk with recording and streaming, a virtual camera on Windows 11 and Linux, and on Windows the sound of the PC or of single apps as inputs without any driver. Most of the Windows and macOS side has not been run on real machines yet. There is also the same interface as a web page with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The app's window is generated from that page. Manual: [docs/MANUAL.md](docs/MANUAL.md). See [ROADMAP.md](ROADMAP.md).
+Version 0.10 is a test build of the real app (Windows, macOS, Linux): mixer, effects, pads, picture desk with recording, streaming to several sites at once, graphics card encoding, green screen and background removal, web page overlays (alerts, chat), Screens (Starting soon, Be right back...), a replay buffer and picture scenes, a virtual camera on Windows 11 and Linux, and on Windows the sound of the PC or of single apps as inputs without any driver. Most of the Windows and macOS side has not been run on real machines yet. There is also the same interface as a web page with a browser sound engine, in `ui/Streameowr.html` (one file, open it in a browser). The app's window is generated from that page. Manual: [docs/MANUAL.md](docs/MANUAL.md). See [ROADMAP.md](ROADMAP.md).
 
 Build the page: `python3 ui/build.py path/to/cat-ui/assets/wood/cat-wood.css`
 
 ## Privacy
 
-Collects nothing. Never goes online.
+Collects nothing. Goes online only for the update check (can be turned off), the stream you start with GO LIVE, and web pages you add as pictures yourself.
 
 ## Code signing policy
 - Windows installers: we have applied for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Until that is approved, the installers are not signed.
 - Only files built by this repo's GitHub Actions release workflow, from the source in this repo, are released.
 - Team roles: committers, reviewers and approvers: [SpeakingColors](https://github.com/SpeakingColors) (owner).
-- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only network use is the update check (it reads one small file from this repo's GitHub releases at start, sends nothing about you, and can be turned off in Settings) and the stream you send when you press GO LIVE.
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only network use is the update check (it reads one small file from this repo's GitHub releases at start, sends nothing about you, and can be turned off in Settings) the stream you send when you press GO LIVE, and web pages you add as pictures yourself.
 
 ## Licence
 

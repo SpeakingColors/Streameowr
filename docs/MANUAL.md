@@ -117,14 +117,16 @@ Press VIDEO to open the picture side.
 - **TEXT ON SCREEN** writes one line at the bottom of the picture.
 - **SOUND TRACKS**: which output mixes go into the recording, each on its own track (up to four). The first one is also the sound of the stream.
 - **RECORD** saves to your Videos folder, in a folder named Streameowr.
-- **GO LIVE** streams to the address in STREAM SETUP.
+- **GO LIVE** streams to every site switched on in STREAM SETUP (see 9e).
+- **ADJUST...** (on the main, second and third picture): camera size and frame rate, green screen or background removal, crop, full size, web page settings (see 9b, 9c and 9d).
+- **SCREENS...**, **SCENES...**, **REPLAY** and **SAVE REPLAY**: see 9f, 9g and 9h.
 - **THIRD PICTURE** (in the main picture panel): one more camera or window, in the opposite corner.
 - **CAMERA OUT** (Windows 11 and Linux): other apps such as Discord, Zoom or a browser can pick a camera named Streameowr and get the program picture. On Linux, see "CAMERA OUT on Linux" below.
 - **Visual effects**: right click a pad, Visual effect on the picture. Confetti, flash, frame jolt, hearts, or the pad's name in big letters, shown on the program picture when the pad is hit.
 - FULL SCREEN and DETACH show the program picture in its own window.
 
 **Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
-**Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP: `rtmp://live.twitch.tv/app/` followed by your key. Pick the pictures, then GO LIVE.
+**Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP, + ADD A SITE, Twitch, paste the key. Pick the pictures, then GO LIVE.
 
 Pictures are handled by ffmpeg, a free program. On Windows it is installed with the app. On Linux, install the package named ffmpeg with your package manager. On Linux with Wayland, screen capture only sees windows that run through X11.
 
@@ -142,6 +144,51 @@ The app looks in `/opt/homebrew/bin`, `/usr/local/bin` and the folders on your P
 
 Then press TRY AGAIN. The camera is named Streameowr and lives at `/dev/video10` until the computer restarts; run the command again after a restart. Bazzite, Aurora and Bluefin normally ship the v4l2loopback module already, so the command is all you need. Other Fedora Atomic desktops (Silverblue, Kinoite) do not ship it: it comes from RPM Fusion (package v4l2loopback) and has to be layered with rpm-ostree. On other distributions, install v4l2loopback first (the package is often named v4l2loopback-dkms). The picture is sent as 1280 x 720, 30 pictures a second.
 
+## 9b. Cameras: size and frame rate
+Many webcams, a Logitech C920 too, start at 640 x 480 unless they are asked for more. When you pick a camera, Streameowr asks it which modes it has and picks the best one by itself: 1920 x 1080 or 1280 x 720 at 30 pictures a second, sent as MJPEG when the camera offers that (USB cameras send big pictures fast only as MJPEG). To choose yourself, press ADJUST... next to the picture, then CAMERA MODE. "Camera default" leaves the choice to the camera.
+
+## 9c. Green screen, background removal, crop
+Press ADJUST... on the second (or third) picture.
+- **KEY OUT**: OFF, GREEN SCREEN, BLUE SCREEN, CUSTOM COLOUR (pick a swatch or type a hex colour), or STILL BACKGROUND.
+- **SIMILARITY**: how close a colour must be to the key to be removed. Raise it until the cloth is gone; lower it if parts of you start to vanish. **SMOOTH** softens the edge.
+- **STILL BACKGROUND** removes a background that does not move, without a green screen. The camera must stay still. Step out of the picture and press TAKE BACKGROUND NOW: the picture restarts and its first steady picture becomes the background. Light that changes (a window, a lamp switched on) spoils it; take it again then. It needs ffmpeg 6.0 or newer.
+- **CROP** cuts the left, right, top and bottom off, so only you stay.
+- **SIZE**: IN THE CORNER, or FILLS THE PICTURE (on top of the whole picture).
+Changes show when you press APPLY NOW or close the box. The picture restarts for about a second; while LIVE the sites reconnect by themselves.
+
+**Example: your face over the game.** Main picture: the game. Second picture: the webcam. ADJUST..., GREEN SCREEN, SIMILARITY about 0.15, crop the sides so only you stay. CORNER: LOW RIGHT, SIZE: LARGE.
+
+## 9d. Web pages: alerts and chat
+Every source menu has **Web page (alerts, chat)...**. Paste the link of an alert or chat widget from StreamElements or Streamlabs (they are normal web pages with a see-through background). The page is drawn in the background by Google Chrome, Microsoft Edge or Chromium, without a window, in its own empty profile in the app data folder; its background services are switched off. Microsoft Edge comes with Windows 11. If none of the three is installed, the menu says so.
+- In ADJUST..., PAGE BACKGROUND: SEE-THROUGH forces the page background away, AS THE PAGE SETS IT keeps it. RELOAD loads the page again.
+- A web page as the second or third picture fills the whole picture by default, on top, the way overlays are made. Set it to IN THE CORNER for a small chat box.
+- Alert sounds play on your computer's normal sound output. To put them in the stream on Windows, pick "App: msedge" (or chrome) as a channel source in ROUTING.
+- On Linux the browser must be on your PATH (google-chrome, chromium or microsoft-edge); a browser installed only as a Flatpak is not found. Firefox cannot be used for this.
+
+## 9e. Stream to several sites at once
+STREAM SETUP holds a list of sites. + ADD A SITE offers Twitch, YouTube, Kick, Facebook and Custom. Twitch, YouTube and Facebook fill in their server address; for Kick and other sites copy the Stream URL from their dashboard. Paste the stream key; it is kept only in the settings file on this computer and is never shown in full (only its last four characters). ON / OFF picks which sites the next GO LIVE uses.
+GO LIVE encodes the picture once and sends it to every site that is on (ffmpeg's tee output). If one site fails, the others go on, and the failed one keeps trying to reconnect. While live, each site shows "sending" or "trouble, trying again". Sending to several sites needs upload speed for all of them together.
+- **ENCODER**: AUTO uses the graphics card's video encoder when one works (Windows: NVIDIA NVENC, AMD AMF, Intel Quick Sync; Mac: VideoToolbox; Linux: NVIDIA NVENC or VA-API), else the processor (x264). Each one is tried once with a tiny test encode; the box shows which ones work here and which is in use. The status line under the picture shows it too while recording or live.
+- **BITRATE**: 2500, 4500 (the default), 6000 or 8000 kbps. 4500 suits 1280 x 720 at 30 pictures a second. Ask your site for its upper limit.
+
+## 9f. Screens: Starting soon, Be right back...
+SCREENS... lists six full pictures the app draws itself: Starting soon, Be right back, Break, Paused, Welcome, Thanks for watching. Press one to show it, again to take it away. A Screen covers the program picture at once, with a short fade, without restarting anything, so it is safe while LIVE.
+EDIT... opens the editor, which fills the screen (handy with one monitor): a live preview on the left, and on the right the title, sub text, text colour, accent, background (a colour, a picture file of yours, or a soft still of the main picture), a countdown (1 to 30 minutes, counted from when the screen comes on) and an animation (fade, slow zoom, floating particles, pulse). DONE closes it; the main window is as it was. Screens are saved with your settings.
+A pad can show a Screen too: right click the pad, Picture action, then the screen. Pressing the pad again takes it away.
+
+## 9g. Picture scenes
+SCENES... (on the picture side) saves the whole picture as a named picture scene: the three sources (a camera by its name, a window by its program and title, the screen, a web page by its address), corners, size, keying, crop, text and the Screen. Press a scene to switch to it; a window or camera that is not there is skipped with a note. UPDATE saves the picture as it is now into that scene. A pad can switch to a picture scene (Picture action).
+"AUDIO SCENES KEEP THE PICTURE TOO": with YES, saving an audio scene (SAVE, or Export in SCENES) puts the picture layout into it, and loading that scene brings the picture back. Switching a picture scene restarts the picture for about a second; while LIVE the sites reconnect. Screens switch without a restart.
+
+## 9h. Replay
+REPLAY keeps the last seconds of the program picture on disk while the picture runs (in the app data folder, as a ring of 2 second pieces that is cleaned up when the picture stops). SAVE REPLAY writes them into one MP4 file in your Videos folder, Streameowr, without encoding again, so the stream and the recording do not stutter. The length is set in STREAM SETUP: 15, 30 (the default), 60 or 120 seconds. While live, the replay shares the stream's encode. A pad can save a replay (Picture action, Save replay), and a pad can be MIDI learned, so a button on your controller can do it.
+Changing the picture (a new source, ADJUST, a picture scene) restarts the replay.
+
+## 9i. Send to Twitch, YouTube, Discord
+- **Twitch, YouTube, Kick, Facebook**: STREAM SETUP, add the site, paste the stream key, GO LIVE. Several at once work too (9e).
+- **Discord video**: press CAMERA OUT, then in Discord pick the camera named Streameowr. This works on Windows 11 and on Linux (with v4l2loopback, see below); not on macOS yet.
+- **Discord microphone**: Discord has to hear a Streameowr mix as a microphone. On Windows that needs a virtual sound cable (VB-CABLE), because Streameowr has no signed audio driver of its own: Settings, GET VB-CABLE, then SEND AN OUTPUT TO THE VIRTUAL CABLE, and in Discord pick "CABLE Output" as the microphone. On a Mac use BlackHole the same way. On Linux pick "Streameowr Out" in Discord.
+
 ## 10. Detach, themes, scenes
 - DETACH lifts the pads into their own window, for another monitor. Right click VIDEO for the video in its own window. Close that window, or use BRING EVERYTHING BACK in Settings, to put them back.
 - **Slow computer?** Settings has a SAFETY BUFFER (1024, 2048, 4096): fewer crackles, more delay.
@@ -158,6 +205,8 @@ Then press TRY AGAIN. The camera is named Streameowr and lives at `/dev/video10`
 ## 11b. Not in this version yet
 - The virtual camera on macOS.
 - A virtual audio cable built into the app on Windows and macOS, for sending a mix to other apps.
+- Changing sources while LIVE without a short restart (only Screens and pad effects change without one).
+- Web pages through Firefox or a Flatpak-only browser on Linux.
 
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.
