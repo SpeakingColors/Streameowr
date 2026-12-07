@@ -143,7 +143,7 @@ public:
        #if JUCE_WINDOWS
         for (auto f : { here.getChildFile("ffmpeg.exe") }) if (f.existsAsFile()) { ffmpeg = f; return; } const String path = SystemStats::getEnvironmentVariable("PATH", {}); for (auto& d : StringArray::fromTokens(path, ";", "")) if (File::isAbsolutePath(d) && File(d).getChildFile("ffmpeg.exe").existsAsFile()) { ffmpeg = File(d).getChildFile("ffmpeg.exe"); return; }
        #else
-        for (auto p : { here.getChildFile("ffmpeg").getFullPathName(), String("/opt/homebrew/bin/ffmpeg"), String("/usr/local/bin/ffmpeg"), String("/usr/bin/ffmpeg") }) if (File(p).existsAsFile()) { ffmpeg = File(p); return; }
+        for (auto p : { here.getChildFile("ffmpeg").getFullPathName(), String("/app/bin/ffmpeg"), String("/opt/homebrew/bin/ffmpeg"), String("/usr/local/bin/ffmpeg"), String("/usr/bin/ffmpeg") }) if (File(p).existsAsFile()) { ffmpeg = File(p); return; }
         for (auto& d : StringArray::fromTokens(SystemStats::getEnvironmentVariable("PATH", {}), ":", "")) if (File::isAbsolutePath(d) && File(d).getChildFile("ffmpeg").existsAsFile()) { ffmpeg = File(d).getChildFile("ffmpeg"); return; }
        #endif
     }
