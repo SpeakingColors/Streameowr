@@ -61,7 +61,7 @@ What you hear does not change: the app still plays on your speakers as before, S
 
 *macOS.* Needs macOS 14.2 (Sonoma) or later; on older macOS these choices are greyed out with "needs macOS 14.2 or later". It uses Apple's own audio taps, nothing to install. The first time you pick System sound or an App, macOS asks whether Streameowr may record system audio: allow it. If you said no, the channel shows "no permission": open System Settings, Privacy & Security, Screen & System Audio Recording, and turn Streameowr on under System Audio Recording Only, then pick the input again. An app is found by the name of its .app, so a browser's helper processes (the tabs) count as the browser.
 
-*Linux.* Works with PipeWire (Bazzite, Fedora, Ubuntu and most current systems) and uses its own tools `pw-record`, `pw-link` and `pw-dump`, which are normally installed with PipeWire (on Debian and Ubuntu the package is `pipewire-bin`). Without them, the PulseAudio tools `pactl` and `parec` are used instead (package `pulseaudio-utils`); then only one stream of an app is taken at a time, the newest one. If neither is there, or Streameowr runs inside a Flatpak, the choices are greyed out with the reason. Apps are listed by their program name, for example `App: firefox`. While an app is captured, a recording stream named "Streameowr capture" shows in your sound settings; that is normal. With PipeWire, System sound is the sound of every other app, never Streameowr's own, so it cannot feed back; an app that starts playing joins within about half a second. With the PulseAudio tools it records the monitor of your default output: if Streameowr's own output goes to that same output, the channel says "(with Streameowr's own sound)", and you should not send it back to the same speakers.
+*Linux.* Works with PipeWire (Bazzite, Fedora, Ubuntu and most current systems) and uses its own tools `pw-record`, `pw-link` and `pw-dump`, which are normally installed with PipeWire (on Debian and Ubuntu the package is `pipewire-bin`). Without them, the PulseAudio tools `pactl` and `parec` are used instead (package `pulseaudio-utils`); then only one stream of an app is taken at a time, the newest one. If neither is there, the choices are greyed out with the reason. The Flatpak build has the PipeWire tools inside, so it works there too. Apps are listed by their program name, for example `App: firefox`. While an app is captured, a recording stream named "Streameowr capture" shows in your sound settings; that is normal. With PipeWire, System sound is the sound of every other app, never Streameowr's own, so it cannot feed back; an app that starts playing joins within about half a second. With the PulseAudio tools it records the monitor of your default output: if Streameowr's own output goes to that same output, the channel says "(with Streameowr's own sound)", and you should not send it back to the same speakers.
 
 **Example: game and music on their own faders.** Channel "Game": COMES FROM `App:` your game. Channel "Music": COMES FROM `App: spotify`. Each has its own fader, effects and outputs.
 
@@ -128,7 +128,7 @@ Press VIDEO to open the picture side.
 **Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
 **Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP, + ADD A SITE, Twitch, paste the key. Pick the pictures, then GO LIVE.
 
-Pictures are handled by ffmpeg, a free program. On Windows it is installed with the app. On Linux, install the package named ffmpeg with your package manager. On Linux with Wayland, screen capture only sees windows that run through X11.
+Pictures are handled by ffmpeg, a free program. On Windows it is installed with the app. On Linux, the Flatpak build has ffmpeg inside; for the plain .tar.gz, install the package named ffmpeg with your package manager. On Linux with Wayland, screen capture only sees windows that run through X11.
 
 **ffmpeg on a Mac.** The Mac installer does not contain ffmpeg. Install it once with Homebrew:
 1. Open the Terminal app.
@@ -163,7 +163,7 @@ Every source menu has **Web page (alerts, chat)...**. Paste the link of an alert
 - In ADJUST..., PAGE BACKGROUND: SEE-THROUGH forces the page background away, AS THE PAGE SETS IT keeps it. RELOAD loads the page again.
 - A web page as the second or third picture fills the whole picture by default, on top, the way overlays are made. Set it to IN THE CORNER for a small chat box.
 - Alert sounds play on your computer's normal sound output. To put them in the stream on Windows, pick "App: msedge" (or chrome) as a channel source in ROUTING.
-- On Linux the browser must be on your PATH (google-chrome, chromium or microsoft-edge); a browser installed only as a Flatpak is not found. Firefox cannot be used for this.
+- On Linux the browser must be on your PATH (google-chrome, chromium or microsoft-edge); a browser installed only as a Flatpak is not found, and the Streameowr Flatpak cannot see browsers outside it, so web pages need the plain .tar.gz build. Firefox cannot be used for this.
 
 ## 9e. Stream to several sites at once
 STREAM SETUP holds a list of sites. + ADD A SITE offers Twitch, YouTube, Kick, Facebook and Custom. Twitch, YouTube and Facebook fill in their server address; for Kick and other sites copy the Stream URL from their dashboard. Paste the stream key; it is kept only in the settings file on this computer and is never shown in full (only its last four characters). ON / OFF picks which sites the next GO LIVE uses.
@@ -210,3 +210,11 @@ Changing the picture (a new source, ADJUST, a picture scene) restarts the replay
 
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.
+
+## Install on Linux with the Flatpak
+
+- Download `Streameowr-linux.flatpak` from the release page and install it: `flatpak install --user Streameowr-linux.flatpak`. Start it from the app menu or with `flatpak run io.github.SpeakingColors.Streameowr`.
+- It has ffmpeg (x264, NVIDIA NVENC, VA-API) and the PipeWire tools inside. The first install fetches the Freedesktop 25.08 runtime from Flathub, so it is not fully offline.
+- Remove it with `flatpak uninstall --user io.github.SpeakingColors.Streameowr`. Settings live in `~/.var/app/io.github.SpeakingColors.Streameowr/`; add `--delete-data` to remove them too.
+- It cannot update itself: the update button opens the release page.
+- Not yet tried on a real desktop: screen capture under Wayland, cameras, graphics card access from inside the sandbox.
