@@ -1,5 +1,10 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.2
+- Green screen tuning without a restart: SIMILARITY, SMOOTH and the key colour now change in the running picture, also while LIVE or recording. Crop, size, camera mode and switching a source still restart the picture for about a second (planned next).
+- Linux and macOS: the mixed sound now goes to ffmpeg through its own pipe, like on Windows, and recordings are ended the same way on all three systems.
+- Tested: the self test changes the key colour of a running picture and checks that the green goes away with no restart (Linux with ffmpeg 6.1, and in the Windows and Flatpak builds with their own ffmpeg).
+
 **New in 0.10.0**
 - macOS and Linux: the sound of the whole computer, or of one running app, as the source of any input, like on Windows. In ROUTING, COMES FROM: "System sound" or "App: name". What you hear does not change; Streameowr gets a copy. Scenes keep the app by name, so `App: spotify` made on Windows finds Spotify on the other systems too.
 - macOS: needs macOS 14.2 or later (Apple's audio taps, nothing to install). The first time, macOS asks whether Streameowr may record system audio. System sound leaves out Streameowr's own output.

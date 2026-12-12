@@ -24,8 +24,9 @@ struct Src {
         if (v["crop"].isArray() && v["crop"].size() == 4) { s.cl = jlimit(0.0f, 0.45f, (float) v["crop"][0]); s.cr = jlimit(0.0f, 0.45f, (float) v["crop"][1]); s.ct = jlimit(0.0f, 0.45f, (float) v["crop"][2]); s.cb = jlimit(0.0f, 0.45f, (float) v["crop"][3]); } s.webClear = ! (v["clear"].isBool() && ! (bool) v["clear"]); if (s.kind.isEmpty()) s.kind = "none"; return s; }
     // the ffmpeg filters for the crop and the keying, put in front of the picture's scaling ("" when there is nothing to do)
     String cropFilter() const { if (! cropped()) return {}; const float w = 1 - cl - cr, h = 1 - ct - cb; return "crop=w=iw*" + String(w, 4) + ":h=ih*" + String(h, 4) + ":x=iw*" + String(cl, 4) + ":y=ih*" + String(ct, 4); }
-    String keyFilter() const { if (key == 0) return {}; if (key == 4) return "format=yuva420p,backgroundkey=threshold=1:similarity=" + String(sim, 3) + ":blend=" + String(smooth, 3);
-        return "format=yuva420p,chromakey=color=0x" + keyColour().toDisplayString(false) + ":similarity=" + String(sim, 3) + ":blend=" + String(smooth, 3); }
+    // the keying filters carry a name (chromakey@m, backgroundkey@p ...), so similarity, smooth and colour can be changed while ffmpeg runs
+    String keyFilter(const String& tag) const { if (key == 0) return {}; if (key == 4) return "format=yuva420p,backgroundkey@" + tag + "=threshold=1:similarity=" + String(sim, 3) + ":blend=" + String(smooth, 3);
+        return "format=yuva420p,chromakey@" + tag + "=color=0x" + keyColour().toDisplayString(false) + ":similarity=" + String(sim, 3) + ":blend=" + String(smooth, 3); }
 };
 
 // ---------- camera modes (size, pictures a second, and the way the camera sends them) ----------

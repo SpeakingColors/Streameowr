@@ -96,8 +96,8 @@ public:
                 else if (f.kind == "text") { const float sc = 1 + jmax(0.0f, .25f - a) * 2, al = jlimit(0.0f, 1.0f, 1.4f - a); Font ft(FontOptions().withTypeface(Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedBlack_ttf, (size_t) BinaryData::BarlowCondensedBlack_ttfSize)).withPointHeight(64 * sc)); g.setFont(ft); g.setColour(Colours::black.withAlpha(al)); for (int dx = -3; dx <= 3; dx += 3) for (int dy = -3; dy <= 3; dy += 3) g.drawText(f.text.toUpperCase(), Rectangle<int>(dx, dy, W, H), Justification::centred, false); g.setColour(f.col.withAlpha(al)); g.drawText(f.text.toUpperCase(), Rectangle<int>(0, 0, W, H), Justification::centred, false); } } }
         fxPipe.set(im); fxDirty = ! fx.empty() || scr; }
     CriticalSection lock; Image frame; std::atomic<int> frames { 0 }; static constexpr int PW = 480, PH = 270;
-    // Windows: the mixed sound goes to ffmpeg through a named pipe of its own, so stdin stays free for ffmpeg's "q", the only clean way to end it there (it gets no SIGINT).
-    // Linux and macOS: the sound goes to stdin as before, and ffmpeg is ended with SIGINT after its inputs close.
+    // The mixed sound goes to ffmpeg through a named pipe of its own, so stdin stays free for ffmpeg's keys: "q" ends it cleanly (the only clean way on Windows, where it gets no SIGINT),
+    // and "c" sends a command to a running filter (live keying changes, see tweak()).
     struct Feeder : Thread { Video& v; String path; std::atomic<bool> drain { false }; Feeder(Video& vv) : Thread("video sound"), v(vv) {
            #if JUCE_WINDOWS
             path = "\\\\.\\pipe\\streameowr_audio";
@@ -109,13 +109,19 @@ public:
            #if JUCE_WINDOWS
             void* h = smwPipeCreate(path); if (! h) return; if (! smwPipeConnect(h) || threadShouldExit()) { smwClose(h); return; } auto put = [h] (const void* d, size_t n) { return smwWrite(h, d, n); };
            #else
-            auto put = [this] (const void* d, size_t n) { if (! v.proc.write(d, n)) wait(50); return true; };
+            int fd = -1; while (! threadShouldExit() && (fd = ::open(path.toRawUTF8(), O_WRONLY | O_NONBLOCK)) < 0) wait(50); if (fd < 0) { ::unlink(path.toRawUTF8()); return; } auto put = [this, fd] (const void* d, size_t n) { return pipeWrite(fd, d, n, *this); };
            #endif
             while (! threadShouldExit()) { const int rdy = jmin((int) tmp.size(), t.fifo.getNumReady()); if (rdy <= 0) { if (drain.load()) { std::fill(tmp.begin(), tmp.begin() + 480 * ch, 0.0f); if (! put(tmp.data(), sizeof(float) * (size_t) (480 * ch))) break; wait(10); } else wait(4); continue; }   /* while ffmpeg finishes, silence keeps its sound input from waiting */ int s1, n1, s2, n2; t.fifo.prepareToRead(rdy, s1, n1, s2, n2); std::copy(t.buf.begin() + s1, t.buf.begin() + s1 + n1, tmp.begin()); std::copy(t.buf.begin() + s2, t.buf.begin() + s2 + n2, tmp.begin() + n1); t.fifo.finishedRead(n1 + n2); if (! put(tmp.data(), sizeof(float) * (size_t) (n1 + n2))) break; }
            #if JUCE_WINDOWS
             smwClose(h);
+           #else
+            ::close(fd); ::unlink(path.toRawUTF8());
            #endif
         }
+       #if ! JUCE_WINDOWS
+        // the named pipe must exist before ffmpeg is started
+        void startThread() { stopThread(2000); ::unlink(path.toRawUTF8()); if (::mkfifo(path.toRawUTF8(), 0600) != 0) return; Thread::startThread(); }
+       #endif
         void stopNow() { signalThreadShouldExit();
            #if JUCE_WINDOWS
             smwPipeUnblock(path);
@@ -254,7 +260,7 @@ public:
     static String esc(String t) { return t.replace("\\", "/").replace(":", "\\:").replace("'", "").replace("%", "").replace(",", " ").replace(";", " "); }
     // keying for one picture; "remove still background" needs the backgroundkey filter (ffmpeg 6.0 and later) and skips the first pictures while the camera settles
     bool bgKey = false;
-    String keyF(const Src& s) const { if (s.key == 4) return bgKey ? "select=gte(n\\,20)," + s.keyFilter() : String(); return s.keyFilter(); }
+    String keyF(const Src& s, const String& tag) const { if (s.key == 4) return bgKey ? "select=gte(n\\,20)," + s.keyFilter(tag) : String(); return s.keyFilter(tag); }
     static String chain(const StringArray& f) { StringArray g; for (auto& x : f) if (x.isNotEmpty()) g.add(x); return g.joinIntoString(","); }
 
     // ---------- encoders ----------
@@ -281,19 +287,13 @@ public:
 
     StringArray command(const File& recFile) { StringArray a { ffmpeg.getFullPathName(), "-hide_banner", "-loglevel", "warning", "-y" }; const bool rec = recFile != File(); const Array<Dest> D = streaming ? liveDests() : Array<Dest>(); const bool live = ! D.isEmpty() || replayOn, out = rec || live; const int nt = jlimit(1, 4, tracks.size()); int vi = 0;
         const String enc = encUsed.isEmpty() ? String("libx264") : encUsed; if (out) a.addArray(Encoders::globalArgs(enc));
-        if (out) { tq(a, "1024"); a.addArray({ "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i",
-           #if JUCE_WINDOWS
-            feeder.path
-           #else
-            "pipe:0"
-           #endif
-            }); vi = 1; }
+        if (out) { tq(a, "1024"); a.addArray({ "-f", "f32le", "-ar", String((int) e.sr), "-ac", String(nt * 2), "-i", feeder.path }); vi = 1; }
         String fc, pre; int idx = vi; String mref; if (mainSrc.kind == "none") { a.addArray({ "-f", "lavfi", "-i", "color=c=0x040908:s=1280x720:r=30" }); mref = "[" + String(idx++) + ":v]"; } else mref = srcPad(a, pre, idx, mainSrc, "m");
-        const String mkey = keyF(mainSrc); fc << mref << chain({ mainSrc.cropFilter(), mkey, "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2" + String(mkey.isNotEmpty() ? ":color=black@0" : ""), "setsar=1,fps=30" });
+        const String mkey = keyF(mainSrc, "m"); fc << mref << chain({ mainSrc.cropFilter(), mkey, "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2" + String(mkey.isNotEmpty() ? ":color=black@0" : ""), "setsar=1,fps=30" });
         if (mkey.isNotEmpty()) { pre << "color=c=0x040908:s=1280x720:r=30[mbase];"; fc << "[mk];[mbase][mk]overlay=0:0:format=auto,format=yuv420p[bg]"; } else fc << "[bg]"; String cur = "bg";
         auto small = [&] (const Src& s, const char* tag, int cn) { const String ref = srcPad(a, pre, idx, s, tag); const int pw = pipSize == 0 ? 256 : pipSize == 1 ? 384 : 560; const String x = (cn == 0 || cn == 2) ? "24" : "W-w-24", y = cn < 2 ? "24" : "H-h-24";
             const String sc = s.full ? String("scale=1280:720:force_original_aspect_ratio=decrease") : "scale=" + String(pw) + ":-2"; const String nxt = String("v_") + tag;
-            fc << ";" << ref << chain({ s.cropFilter(), sc, keyF(s) }) << "[o" << tag << "];[" << cur << "][o" << tag << "]overlay=" << (s.full ? String("(W-w)/2:(H-h)/2") : x + ":" + y) << ":format=auto[" << nxt << "]"; cur = nxt; };
+            fc << ";" << ref << chain({ s.cropFilter(), sc, keyF(s, tag) }) << "[o" << tag << "];[" << cur << "][o" << tag << "]overlay=" << (s.full ? String("(W-w)/2:(H-h)/2") : x + ":" + y) << ":format=auto[" << nxt << "]"; cur = nxt; };
         if (pipSrc.kind != "none") small(pipSrc, "p", corner); if (thirdSrc.kind != "none") small(thirdSrc, "t", 3 - corner);
         if (text.isNotEmpty()) { const File font = Engine::dataDir().getChildFile("picture-font.ttf"); if (! font.existsAsFile()) font.replaceWithData(BinaryData::BarlowCondensedBold_ttf, (size_t) BinaryData::BarlowCondensedBold_ttfSize); fc << ";[" << cur << "]drawtext=fontfile='" << esc(font.getFullPathName()) << "':text='" << esc(text) << "':x=(w-text_w)/2:y=h-text_h-40:fontsize=54:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=14[v2]"; cur = "v2"; }
         fxPipe.addInput(a, tqIn); fc << ";[" << cur << "][" << idx << ":v]overlay=0:0:format=auto[v3]"; cur = "v3"; ++idx;
@@ -315,15 +315,13 @@ public:
        #endif
     }
     void stopPipes() { fxPipe.stopNow(); for (auto* p : web.pages) if (p->pipe) p->pipe->stopNow(); }
-    void stopAll() { signalThreadShouldExit();
-       #if JUCE_WINDOWS
+    void stopAll() { signalThreadShouldExit(); startSig = {};
         feeder.drain = true; if (filesOpen && proc.running() && proc.write("q", 1)) for (int i = 0; i < 60 && proc.running(); ++i) Thread::sleep(50);   // like pressing q: ffmpeg finishes the recording file and the streams itself
-       #endif
         filesOpen = false; wanted = false; fxPipe.signalThreadShouldExit(); for (auto* p : web.pages) if (p->pipe) p->pipe->signalThreadShouldExit(); signalThreadShouldExit(); feeder.signalThreadShouldExit(); e.taps[0].on = false; 
        #if JUCE_WINDOWS
         proc.stop(); stopPipes(); feeder.stopNow();   /* ffmpeg first: a writer blocked on a full pipe is freed when ffmpeg closes its end */
        #else
-        stopPipes(); proc.stop(); feeder.stopNow();   /* layer writers never block here; closing them, and then stdin, gives ffmpeg the end of its inputs, and SIGINT lets it finish its files */
+        stopPipes(); proc.stop(); feeder.stopNow();   /* layer writers never block here; if ffmpeg is still there after "q", SIGINT lets it finish its files */
        #endif
         stopThread(3000); status = "off"; if (replayOn) clearReplay(); }
     // the web pages wanted by the three picture slots; the browser is (re)started only when they change
@@ -349,8 +347,25 @@ public:
         fx.clear(); fxDirty = true; fxTick(); fxPipe.startThread(); for (auto* p : web.pages) if (p->pipe) p->pipe->startThread();
         filesOpen = rec || live; feeder.drain = false; if (rec || live) feeder.startThread();
         if (! proc.start(command(rf), logFile())) { stopPipes(); feeder.stopNow(); filesOpen = false; recording = streaming = false; e.taps[0].on = false; return "Could not start ffmpeg"; }
+        startSig = lookSig(); for (int i = 0; i < 3; ++i) sent[i] = Sent::of(*slots()[i]);
         wanted = true; status = String(str ? "LIVE" : "") + (str && rec ? " + " : "") + (rec ? "REC" : "") + (! str && ! rec ? "preview" : "") + (vcam ? " + camera out" + (camDev.isNotEmpty() ? " (" + camDev + ")" : String()) : String()) + (replayOn ? " + replay" : String()) + (encUsed.isNotEmpty() ? dot2() + (encUsed == "libx264" ? String("processor") : encUsed.fromFirstOccurrenceOf("_", false, false).toUpperCase()) : String());
         startThread(); return usesWeb() ? web.error() : String(); }
+    // ---------- live changes: keying similarity, smooth and colour go to the running ffmpeg as filter commands (the "c" key on its stdin), with no restart ----------
+    // Everything else about a picture (source, camera mode, size, crop, key on or off) changes the filter graph itself and still needs a restart.
+    struct Sent { String col, sim, bl; static Sent of(const Src& s) { return { "0x" + s.keyColour().toDisplayString(false), String(s.sim, 3), String(s.smooth, 3) }; } };
+    Sent sent[3]; String startSig; bool flushing = false; std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    std::array<Src*, 3> slots() { return { &mainSrc, &pipSrc, &thirdSrc }; }
+    static int keyClass(int k) { return k == 0 ? 0 : k == 4 ? 4 : 1; }
+    String lookSig() { String s; for (auto* p : slots()) s << p->kind << "|" << p->arg << "|" << p->mode << "|" << (int) p->full << "|" << keyClass(p->key) << "|" << p->cl << "|" << p->cr << "|" << p->ct << "|" << p->cb << "|" << (int) p->webClear << ";"; return s; }
+    bool canTweak() { return wanted && startSig.isNotEmpty() && proc.running() && lookSig() == startSig; }
+    // ffmpeg takes one command about every tenth of a second, so one is sent at a time, and the newest values win
+    bool sendOne() { static const char* tg[3] = { "m", "p", "t" }; for (int i = 0; i < 3; ++i) { const Src& s = *slots()[i]; if (s.key == 0) continue; const Sent now = Sent::of(s); const String f = String(s.key == 4 ? "backgroundkey@" : "chromakey@") + tg[i]; String c;
+            if (now.sim != sent[i].sim) { c = f + " -1 similarity " + now.sim; sent[i].sim = now.sim; } else if (now.bl != sent[i].bl) { c = f + " -1 blend " + now.bl; sent[i].bl = now.bl; } else if (s.key != 4 && now.col != sent[i].col) { c = f + " -1 color " + now.col; sent[i].col = now.col; }
+            if (c.isNotEmpty()) { const std::string line = "c" + c.toStdString() + "\n"; proc.write(line.data(), line.size()); ++tweaksSent; return true; } } return false; }
+    void flush() { if (! canTweak() || ! sendOne()) { flushing = false; return; } flushing = true; std::weak_ptr<bool> w = alive; Timer::callAfterDelay(120, [this, w] { if (auto a = w.lock()) flush(); }); }
+    int tweaksSent = 0;
+    // true: the change is on its way to the running picture, no restart needed
+    bool tweak() { if (! canTweak()) return false; if (! flushing) flush(); return true; }
     static String dot2() { return String::fromUTF8(" \xc2\xb7 "); }
     // per site: what the ffmpeg messages say about it (read from the picture log)
     void pollDests() { if (! streaming || ! wanted) return; const String log = logFile().loadFileAsString().getLastCharacters(20000); const StringArray ll = StringArray::fromLines(log);

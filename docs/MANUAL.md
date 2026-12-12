@@ -154,7 +154,7 @@ Press ADJUST... on the second (or third) picture.
 - **STILL BACKGROUND** removes a background that does not move, without a green screen. The camera must stay still. Step out of the picture and press TAKE BACKGROUND NOW: the picture restarts and its first steady picture becomes the background. Light that changes (a window, a lamp switched on) spoils it; take it again then. It needs ffmpeg 6.0 or newer.
 - **CROP** cuts the left, right, top and bottom off, so only you stay.
 - **SIZE**: IN THE CORNER, or FILLS THE PICTURE (on top of the whole picture).
-Changes show when you press APPLY NOW or close the box. The picture restarts for about a second; while LIVE the sites reconnect by themselves.
+SIMILARITY, SMOOTH and the key colour (green, blue or custom) change at once, also while LIVE or recording, with no restart: tune the green screen while you look at the picture. Everything else in this box (crop, size, camera mode, key on or off) shows when you press APPLY NOW or close the box; then the picture restarts for about a second, and while LIVE the sites reconnect by themselves.
 
 **Example: your face over the game.** Main picture: the game. Second picture: the webcam. ADJUST..., GREEN SCREEN, SIMILARITY about 0.15, crop the sides so only you stay. CORNER: LOW RIGHT, SIZE: LARGE.
 
