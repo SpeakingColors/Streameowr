@@ -32,7 +32,7 @@ struct Proc {
    #else
     mutable pid_t pid = -1; int fdIn = -1, fdOut = -1;
     bool start(const StringArray& args, const File& log) { stop(); ::signal(SIGPIPE, SIG_IGN); int in[2], out[2]; if (::pipe(in) != 0 || ::pipe(out) != 0) return false; std::vector<std::string> keep; for (auto& a : args) keep.push_back(a.toStdString()); std::vector<char*> av; for (auto& k : keep) av.push_back(k.data()); av.push_back(nullptr); const std::string lg = log.getFullPathName().toStdString();
-        pid = ::fork(); if (pid == 0) { ::dup2(in[0], 0); ::dup2(out[1], 1); const int l = ::open(lg.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644); if (l >= 0) ::dup2(l, 2); for (int f = 3; f < 256; ++f) ::close(f); ::execvp(av[0], av.data()); ::_exit(127); }
+        pid = ::fork(); if (pid == 0) { ::dup2(in[0], 0); ::dup2(out[1], 1); const int l = ::open(lg.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600); if (l >= 0) { ::fchmod(l, 0600); ::dup2(l, 2); }   /* ffmpeg messages can name a stream address with its key: the log is for this user only */ for (int f = 3; f < 256; ++f) ::close(f); ::execvp(av[0], av.data()); ::_exit(127); }
         ::close(in[0]); ::close(out[1]); if (pid < 0) { ::close(in[1]); ::close(out[0]); return false; } fdIn = in[1]; fdOut = out[0]; return true; }
     bool write(const void* d, size_t n) { if (fdIn < 0) return false; const char* p = (const char*) d; while (n > 0) { const ssize_t w = ::write(fdIn, p, n); if (w <= 0) return false; p += w; n -= (size_t) w; } return true; }
     int read(void* d, int n) { if (fdOut < 0) return -1; const ssize_t r = ::read(fdOut, d, (size_t) n); return r > 0 ? (int) r : -1; }
@@ -366,6 +366,8 @@ public:
     int tweaksSent = 0;
     // true: the change is on its way to the running picture, no restart needed
     bool tweak() { if (! canTweak()) return false; if (! flushing) flush(); return true; }
+    // a stream key must never show on screen (the screen may be the thing being streamed): every key is taken out of text that came from ffmpeg
+    String redact(String t) const { for (auto& d : dests) { const String k = d.key.trim(); if (k.length() >= 4) t = t.replace(k, "(key hidden)"); } return t; }
     static String dot2() { return String::fromUTF8(" \xc2\xb7 "); }
     // per site: what the ffmpeg messages say about it (read from the picture log)
     void pollDests() { if (! streaming || ! wanted) return; const String log = logFile().loadFileAsString().getLastCharacters(20000); const StringArray ll = StringArray::fromLines(log);
@@ -385,7 +387,7 @@ public:
     void saveReplay(std::function<void(String)> done) { if (! replayRunning()) { done("Switch REPLAY on first, it keeps the last " + String(replaySec) + " seconds"); return; } if (saving.load() > 0) { done("A replay is being saved already"); return; } ++saving;
         Thread::launch([this, done] { File f; const String err = saveReplayNow(f); const String msg = err.isNotEmpty() ? err : "Replay saved: " + f.getFileName(); MessageManager::callAsync([done, msg] { done(msg); }); --saving; }); }
 
-    void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; for (;;) {   /* reads until ffmpeg closes its output: when asked to stop it keeps reading, so ffmpeg never waits on a full preview pipe while it finishes its files */ const int r = proc.read(buf.data() + got, (int) std::min<size_t>(buf.size() - got, (size_t) 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ").getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
+    void run() override { std::vector<uint8> buf((size_t) (fw * fh * bpp)); size_t got = 0; for (;;) {   /* reads until ffmpeg closes its output: when asked to stop it keeps reading, so ffmpeg never waits on a full preview pipe while it finishes its files */ const int r = proc.read(buf.data() + got, (int) std::min<size_t>(buf.size() - got, (size_t) 1 << 20)); if (r <= 0) { if (! threadShouldExit()) { const String tail = redact(StringArray::fromLines(logFile().loadFileAsString()).joinIntoString(" ")).getLastCharacters(140); MessageManager::callAsync([this, tail] { if (wanted) { status = "stopped: " + tail; recording = streaming = false; e.taps[0].on = false; } }); } return; } got += (size_t) r; if (got < buf.size()) continue; got = 0;
            #if JUCE_WINDOWS
             if (bpp == 4 && cam) smwCamFrame(cam, buf.data());
            #endif

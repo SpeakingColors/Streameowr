@@ -1,5 +1,9 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.3
+- Safety: a stream key can no longer show in the status line when ffmpeg stops with an error (the key is taken out of any ffmpeg text before it is shown). On Linux and macOS the settings file (it holds the stream keys) and the picture log are now readable by your user only.
+- Release build: the Windows installer is built again (the build machine had lost its unzip tool).
+
 New in 0.10.2
 - Green screen tuning without a restart: SIMILARITY, SMOOTH and the key colour now change in the running picture, also while LIVE or recording. Crop, size, camera mode and switching a source still restart the picture for about a second (planned next).
 - Linux and macOS: the mixed sound now goes to ffmpeg through its own pipe, like on Windows, and recordings are ended the same way on all three systems.

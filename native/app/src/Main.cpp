@@ -1,6 +1,9 @@
 // Streameowr: streamer mixer, sound pads and picture desk. Studio 87. AGPL-3.0-or-later.
 // No telemetry. The only network use is the update check, which the user can switch off in Settings.
 #include "PicViews.h"
+#if ! defined(_WIN32)
+#include <sys/stat.h>
+#endif
 #include <juce_cryptography/juce_cryptography.h>
 extern "C" int ed25519_verify(const unsigned char* signature, const unsigned char* message, size_t message_len, const unsigned char* public_key);
 static bool sigOk(const juce::String& text, const juce::String& sigHex) { juce::MemoryBlock sig, key; sig.loadFromHexString(sigHex.trim()); key.loadFromHexString(SMW_PUBKEY); if (sig.getSize() != 64 || key.getSize() != 32) return false; const auto u = text.toRawUTF8(); return ed25519_verify((const unsigned char*) sig.getData(), (const unsigned char*) u, std::strlen(u), (const unsigned char*) key.getData()) == 1; }
@@ -73,7 +76,11 @@ class Window : public DocumentWindow { public:
         if (auto x = engine.dm.createStateXml()) vset(o, "device", x->toString()); var m = vobj(); for (auto& kv : engine.midiMap) vset(m, String(kv.first), kv.second); vset(o, "midi", m); vset(o, "fxp", engine.userFxp); vset(o, "stk", engine.userStk);
         Array<var> ex, I, O, cams; for (auto* x : engine.extras) { if (x->loop) continue; var e = vobj(); vset(e, "name", x->name); vset(e, "input", x->input); ex.add(e); } for (auto& s : engine.ins) I.add(s.io.key); for (auto& s : engine.outs) O.add(s.io.key); if (mv) for (auto& c : mv->camName) cams.add(c); vset(o, "extras", ex); vset(o, "ins", I); vset(o, "outs", O); vset(o, "cams", cams); if (mv) { var vv = vobj(); auto& V = mv->video; Array<var> ds, scr, ps; for (auto& d : V.dests) ds.add(d.toVar()); for (auto& sc : V.screens) scr.add(sc.toVar()); for (auto& p : mv->picScenes) { var q = vobj(); vset(q, "name", p.name); vset(q, "d", p.d); ps.add(q); }
             vset(vv, "dests", ds); vset(vv, "enc", V.encPref); vset(vv, "kbps", V.kbps); vset(vv, "replay", V.replayOn); vset(vv, "replaySec", V.replaySec); vset(vv, "screens", scr); vset(vv, "pscenes", ps); vset(vv, "scPic", mv->scPic); vset(vv, "layout", mv->pendingLayout.isObject() ? mv->pendingLayout : mv->picLayout()); vset(vv, "text", mv->video.text); vset(vv, "corner", mv->video.corner); vset(vv, "size", mv->video.pipSize); Array<var> tr; for (int t : mv->video.tracks) tr.add(t); vset(vv, "tracks", tr); vset(o, "video", vv); } vset(o, "mA", engine.mA.load()); vset(o, "mB", engine.mB.load());
-        vset(o, "state", engine.snap()); vset(o, "scene", engine.scI); file.replaceWithText(JSON::toString(o)); }
+        vset(o, "state", engine.snap()); vset(o, "scene", engine.scI); file.replaceWithText(JSON::toString(o));
+       #if ! JUCE_WINDOWS
+        ::chmod(file.getParentDirectory().getFullPathName().toRawUTF8(), 0700); ::chmod(file.getFullPathName().toRawUTF8(), 0600);   // the settings hold the stream keys: this user only
+       #endif
+        }
 };
 
 class App : public JUCEApplication { std::unique_ptr<Window> w; public:
@@ -168,6 +175,7 @@ class App : public JUCEApplication { std::unique_ptr<Window> w; public:
             v.pipSrc.keyCol = Colour(0xff00ff00); v.pipSrc.sim = 0.2f; const bool took = v.tweak(); for (int i = 0; i < 12; ++i) { runFor(125); v.flushing = false; v.tweak(); }   /* no message loop runs in this test, so the next command is pushed by hand */ const Colour b1 = px(v.current(), gx, gy), br = px(v.current(), rx, ry); const int f1 = v.frames.load(); v.pipSrc.cl = 0.1f; const bool cropLive = v.tweak(); v.stopAll();
             const bool lok = lerr.isEmpty() && took && ! cropLive && v.tweaksSent >= 2 && f1 > f0 + 5 && b0.getGreen() > 180 && b1.getGreen() < 80 && br.getRed() > 160; rep << "; keying changed while running: " << (lok ? "ok" : "FAILED") << " (green before " << rgb(b0) << ", after " << rgb(b1) << ", commands " << v.tweaksSent << ", pictures " << f0 << " to " << f1 << ")"; if (! lok) { ++bad; rep << " " << log(); }
             v.pipSrc = Video::Src("No second picture", "none", {}); }
+        { v.dests.clear(); Dest dd; dd.server = "rtmp://example.invalid/app"; dd.key = "live_SECRET1234"; v.dests.add(dd); const String r = v.redact("Failed to open rtmp://example.invalid/app/live_SECRET1234"); const bool rok = ! r.contains("SECRET") && r.contains("example.invalid"); rep << "; stream key kept off the screen: " << (rok ? "ok" : "FAILED"); if (! rok) ++bad; v.dests.clear(); }
         mark("still background", rep);
         // 2b. still background without a green screen (backgroundkey, ffmpeg 6.0 and later): a blue wall, a red square comes in later; the wall must go, the square stay
         if (v.bgKey) { v.pipSrc = Video::Src("Test camera", "lavfi", "color=c=0x2040c0:s=640x480:r=30,drawbox=x=200:y=120:w=240:h=240:color=red:t=fill:enable='gte(n\\,45)'"); v.pipSrc.key = 4; v.corner = 3; v.pipSize = 1; v.frames = 0; const String err = v.restart(true); for (int i = 0; i < 160 && err.isEmpty() && v.frames.load() < 40; ++i) { v.fxTick(); Thread::sleep(50); } const Image im = v.current(); v.stopAll(); v.pipSrc = Video::Src("No second picture", "none", {});
