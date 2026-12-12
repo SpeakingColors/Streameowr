@@ -64,7 +64,11 @@ jobs:
           mkdir -p stage; dll=$(find native/vcam -name "VCamSampleSource.dll" | head -1); echo "CAMERA DLL: $dll"; cp "$dll" stage/StreameowrCamera.dll; cp native/vcam/LICENSE-VCamSample.txt stage/camera-LICENSE.txt
           exe=$(find build -name "Streameowr.exe" | head -1); echo "EXE: $exe"; cp "$exe" stage/Streameowr.exe; cp manual/*.pdf stage/Streameowr-manual.pdf
           # ffmpeg does the pictures, recording and streaming. GPL build, shipped next to the app with its licence.
-          curl -fL --retry 3 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip && unzip -q -j ff.zip '*/bin/ffmpeg.exe' '*/LICENSE.txt' -d ffx && cp ffx/ffmpeg.exe stage/ffmpeg.exe && cp ffx/LICENSE.txt stage/ffmpeg-LICENSE.txt || { echo "::error::ffmpeg could not be fetched"; exit 1; }
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip || { echo "::error::ffmpeg download failed (curl $?)"; exit 1; }
+          mkdir -p ffx; unzip -q -j -o ff.zip '*/bin/ffmpeg.exe' '*/LICENSE.txt' -d ffx 2> unzip.err || tar -xf ff.zip -C ffx --strip-components=1 2>> unzip.err || true
+          [ -f ffx/ffmpeg.exe ] || [ ! -f ffx/bin/ffmpeg.exe ] || mv ffx/bin/ffmpeg.exe ffx/ffmpeg.exe
+          [ -f ffx/ffmpeg.exe ] && [ -f ffx/LICENSE.txt ] || { echo "::error::ffmpeg zip could not be opened: size $(stat -c %s ff.zip), $(head -c 300 unzip.err | tr '\n' ' ')"; exit 1; }
+          cp ffx/ffmpeg.exe stage/ffmpeg.exe && cp ffx/LICENSE.txt stage/ffmpeg-LICENSE.txt
           stage/ffmpeg.exe -hide_banner -version | head -1
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
