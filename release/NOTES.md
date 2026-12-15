@@ -1,5 +1,8 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.4
+- Release build: the Windows ffmpeg now comes from the stable 8.1 line (the same major version as the Linux Flatpak) instead of the daily development build, so it changes only with bug-fix releases.
+
 New in 0.10.3
 - Safety: a stream key can no longer show in the status line when ffmpeg stops with an error (the key is taken out of any ffmpeg text before it is shown). On Linux and macOS the settings file (it holds the stream keys) and the picture log are now readable by your user only.
 - Release build: the Windows installer is built again (the build machine had lost its unzip tool).

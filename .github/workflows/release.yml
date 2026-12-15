@@ -64,7 +64,7 @@ jobs:
           mkdir -p stage; dll=$(find native/vcam -name "VCamSampleSource.dll" | head -1); echo "CAMERA DLL: $dll"; cp "$dll" stage/StreameowrCamera.dll; cp native/vcam/LICENSE-VCamSample.txt stage/camera-LICENSE.txt
           exe=$(find build -name "Streameowr.exe" | head -1); echo "EXE: $exe"; cp "$exe" stage/Streameowr.exe; cp manual/*.pdf stage/Streameowr-manual.pdf
           # ffmpeg does the pictures, recording and streaming. GPL build, shipped next to the app with its licence.
-          curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip || { echo "::error::ffmpeg download failed (curl $?)"; exit 1; }
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip || { echo "::error::ffmpeg download failed (curl $?)"; exit 1; }
           # the runner image has no unzip any more: 7-Zip first, then the tar that comes with Windows (it reads zip files)
           mkdir -p ffx; 7z e -y -offx ff.zip ffmpeg.exe LICENSE.txt -r > unzip.err 2>&1 || /c/Windows/System32/tar.exe -xf ff.zip -C ffx --strip-components=1 >> unzip.err 2>&1 || true
           [ -f ffx/ffmpeg.exe ] || [ ! -f ffx/bin/ffmpeg.exe ] || mv ffx/bin/ffmpeg.exe ffx/ffmpeg.exe
