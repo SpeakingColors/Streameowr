@@ -1,5 +1,8 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.5
+- Ready-made mix for the recorded file without music: in SOUND TRACKS, "Add a VOD mix without music" adds an output called "VOD No Music" that carries every input except the Music channel, and ticks it as a sound track. The recording then has your normal mix and a clean one for uploading, with no copyright claims from the music. The stream itself still carries only the first track.
+
 New in 0.10.4
 - Release build: the Windows ffmpeg now comes from the stable 8.1 line (the same major version as the Linux Flatpak) instead of the daily development build, so it changes only with bug-fix releases.
 

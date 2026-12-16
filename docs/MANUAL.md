@@ -126,6 +126,8 @@ Press VIDEO to open the picture side.
 - FULL SCREEN and DETACH show the program picture in its own window.
 
 **Example: record your voice and the game on separate tracks.** SOUND TRACKS: tick Stream Mix, Mic Only and Game Only. Press RECORD. The file has one picture and three sound tracks, ready for editing.
+
+**Example: a clean copy for uploading, without music.** SOUND TRACKS, then "Add a VOD mix without music". It makes an output called "VOD No Music" with every input except the one named Music (if no input has "music" in its name, the fourth one is left out), and adds it as a sound track. Press RECORD: the file has your normal mix and the clean one. Upload the clean track, or pick it in your video editor. The stream itself carries only the first track, so the live viewers still hear the music. If you rename or move your music channel, tick or untick its send to VOD No Music by hand in the OUTPUTS row.
 **Example: stream to Twitch.** In Twitch, copy your stream key. STREAM SETUP, + ADD A SITE, Twitch, paste the key. Pick the pictures, then GO LIVE.
 
 Pictures are handled by ffmpeg, a free program. On Windows it is installed with the app. On Linux, the Flatpak build has ffmpeg inside; for the plain .tar.gz, install the package named ffmpeg with your package manager. On Linux with Wayland, screen capture only sees windows that run through X11.

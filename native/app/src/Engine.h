@@ -145,6 +145,10 @@ public:
             pd.gain = add(d + ".gain", "Level", -24, 24, 0, "dB"); pd.semi = add(d + ".semi", "Pitch", -12, 12, 0, "st"); pd.rev = add(d + ".rev", "Reverse", 0, 1, 0, {}, false, true); addFx(pd.host, d + "fx"); pd.host.cur = "limit"; pd.host.name = [&pd] { return pd.name.isNotEmpty() ? pd.name : "Pad " + String(pd.i + 1); }; pd.act = emptyAct(); }
         for (auto* p : params) ownOf(p);
     }
+    // A ready-made mix for the recorded file: every input except the music, on the next free output. Returns its output number, or -1 when all outputs are used.
+    int addVodMix() { const String nm = "VOD No Music"; int o = -1; for (int i = 0; i < MAXCH; ++i) if (outs[i].name == nm) o = i; if (o < 0) { o = nOut.load(); if (o >= MAXCH) return -1; nOut = o + 1; outs[o].name = nm; }
+        const int ni = nIn.load(); int music = -1; for (int i = 0; i < ni && music < 0; ++i) if (ins[i].name.containsIgnoreCase("music")) music = i; if (music < 0) music = 3;
+        for (int i = 0; i < MAXCH; ++i) ins[i].sends[o] = i < ni && i != music; return o; }
     static bool defSend(int i, int j) { return j == 0 || j == 5 || j == 7 ? true : j == 1 ? i == 0 : j == 2 ? i == 1 : j == 3 ? i == 6 : j == 4 ? i == 2 : j == 6 ? (i == 0 || i == 6) : false; }
     static var emptyAct() { return JSON::parse(R"({"ch":[0],"lasts":0,"end":"cut","fade":1.5,"steps":[]})"); }
     Host* hostFor(const String& sid) { for (auto& s : ins) if (s.sid == sid) return &s.host; for (auto& s : outs) if (s.sid == sid) return &s.host; for (auto& p : pads) if (p.host.sid == sid) return &p.host; return nullptr; }
