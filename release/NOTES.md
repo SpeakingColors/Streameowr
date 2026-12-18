@@ -1,5 +1,9 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.6
+- Scene rules: in PICTURE SCENES, pick a picture scene for when GO LIVE starts and one for when it stops. The switch happens in the same start, so the sites connect once.
+- Remote control, off by default: a small server on this computer only (127.0.0.1) with a secret token, so a Stream Deck plugin or a script can switch picture and audio scenes and read the status. It can not start or stop a stream. Web pages can not use it. The self test checks that a missing or wrong token, a browser request and a foreign host name are all refused.
+
 New in 0.10.5
 - Ready-made mix for the recorded file without music: in SOUND TRACKS, "Add a VOD mix without music" adds an output called "VOD No Music" that carries every input except the Music channel, and ticks it as a sound track. The recording then has your normal mix and a clean one for uploading, with no copyright claims from the music. The stream itself still carries only the first track.
 

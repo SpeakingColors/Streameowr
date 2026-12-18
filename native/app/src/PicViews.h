@@ -124,15 +124,48 @@ struct ScreenEditor : public DocumentWindow, private Timer {
 inline void MainView::openScreenEditor(int i) { scrEd.reset(); scrEd.reset(new ScreenEditor(*this, i)); }
 
 // ---------- picture scenes ----------
-inline void MainView::picScenesDialog() { const int n = picScenes.size(); auto* d = new Dialog(*this, 700, 270 + (float) std::max(1, n) * 32, "PICTURE SCENES"); const float x = d->panel.getX() + 22; float y = d->panel.getY() + 58;
+inline void MainView::picScenesDialog() { const int n = picScenes.size(); auto* d = new Dialog(*this, 700, 340 + (float) std::max(1, n) * 32, "PICTURE SCENES"); const float x = d->panel.getX() + 22; float y = d->panel.getY() + 58;
     d->label("A picture scene keeps the whole picture: sources, corners, keying, crop, text and the Screen.", { x, y, 660, 20 }, true, 12); y += 28;
     if (n == 0) { d->label("None yet. Set up the picture, then SAVE AS A NEW SCENE.", { x, y, 600, 22 }, false, 13); y += 30; }
     for (int i = 0; i < n; ++i) { const String nm = picScenes[i].name; d->btn(nm.toUpperCase(), { x, y, 380, 26 }, [this, nm] { loadPicScene(nm); }, nullptr, "Switches to this picture scene. Missing windows or cameras are skipped.");
         d->btn("UPDATE", { x + 386, y, 90, 26 }, [this, i] { if (i < picScenes.size()) { picScenes.getReference(i).d = picLayout(); say("Picture scene updated"); if (saveSettings) saveSettings(); } }, nullptr, "Saves the picture as it is now into this scene.");
-        d->btn("RENAME", { x + 482, y, 90, 26 }, [this, i] { if (i < picScenes.size()) askText("Rename picture scene", picScenes[i].name, [this, i] (String v) { if (v.isNotEmpty() && i < picScenes.size()) picScenes.getReference(i).name = v.substring(0, 30); picScenesDialog(); }); }, nullptr, "Gives this scene a new name. Pads that switch to it by name need picking again.");
+        d->btn("RENAME", { x + 482, y, 90, 26 }, [this, i] { if (i < picScenes.size()) askText("Rename picture scene", picScenes[i].name, [this, i] (String v) { if (v.isNotEmpty() && i < picScenes.size()) { const String old = picScenes[i].name, nw = v.substring(0, 30); picScenes.getReference(i).name = nw; if (ruleLive == old) ruleLive = nw; if (ruleEnd == old) ruleEnd = nw; } picScenesDialog(); }); }, nullptr, "Gives this scene a new name. Pads that switch to it by name need picking again.");
         d->btn(String::fromUTF8("\xe2\x9c\x95"), { x + 578, y, 30, 26 }, [this, i] { if (i < picScenes.size()) picScenes.remove(i); picScenesDialog(); }, nullptr, "Deletes this picture scene."); y += 32; }
+    d->btn("REMOTE CONTROL...", { x + 230, y + 6, 200, 28 }, [this] { remoteDialog(); }, nullptr, "Lets a program on this computer (a Stream Deck plugin, a script) switch scenes. Off by default.");
     y += 6; d->btn("SAVE AS A NEW SCENE...", { x, y, 220, 28 }, [this] { askText("Name for this picture scene", "Picture " + String(picScenes.size() + 1), [this] (String v) { if (v.isEmpty()) return; picScenes.add({ v.substring(0, 30), picLayout() }); if (saveSettings) saveSettings(); picScenesDialog(); }); }, nullptr, "Saves the picture as it is now under a name."); y += 42;
     d->label("AUDIO SCENES KEEP THE PICTURE TOO", { x, y, 300, 24 }); d->btn("YES", { x + 304, y, 60, 24 }, [this] { scPic = true; }, [this] { return scPic; }, "When you save an audio scene (SAVE, or Export in SCENES), the picture layout goes into it, and loading that scene brings the picture back."); d->btn("NO", { x + 368, y, 60, 24 }, [this] { scPic = false; }, [this] { return ! scPic; }, "Audio scenes keep only the sound. Picture scenes stay separate."); y += 32;
-    d->label("Switching a picture scene restarts the picture for about a second; while LIVE the sites reconnect.", { x, y, 660, 20 }, true, 12); y += 20; d->label("Screens switch without a restart.", { x, y, 660, 20 }, true, 12);
+    d->label("SCENE RULES", { x, y, 300, 20 }, false, 14); y += 24;
+    for (int k = 0; k < 2; ++k) { const bool live = k == 0; d->label(live ? "WHEN GO LIVE STARTS" : "WHEN GO LIVE STOPS", { x, y, 200, 24 });
+        d->btn((live ? ruleLive : ruleEnd).isEmpty() ? String("(NOTHING)") : (live ? ruleLive : ruleEnd).toUpperCase(), { x + 206, y, 300, 24 }, [this, live] { PopupMenu m; m.addItem("(nothing)", [this, live] { (live ? ruleLive : ruleEnd) = String(); picScenesDialog(); }); for (auto& p : picScenes) { const String nm = p.name; m.addItem(nm, [this, live, nm] { (live ? ruleLive : ruleEnd) = nm; picScenesDialog(); }); } menu(m, nullptr); }, nullptr, live ? "Switches to this picture scene at the moment you press GO LIVE, in the same start, so the sites connect once." : "Switches to this picture scene when you stop the stream."); y += 30; }
+    y += 6; d->label("Switching a picture scene restarts the picture for about a second; while LIVE the sites reconnect.", { x, y, 660, 20 }, true, 12); y += 20; d->label("Screens switch without a restart.", { x, y, 660, 20 }, true, 12);
     d->btn("CLOSE", { d->panel.getRight() - 112, d->panel.getBottom() - 44, 90, 28 }, [d] { d->close(); }); d->onClose = [this] { if (saveSettings) saveSettings(); }; showDialog(d); }
+}
+
+// ---------- remote control (off by default, this computer only) ----------
+namespace smw {
+inline void MainView::remoteApply() { remote.handle = [this] (const String& m, const String& p, int& s) { return remoteReply(m, p, s); };
+    if (remoteOn) { if (! remote.begin(remotePort, remoteToken)) { say("Remote control: " + remote.error); remoteOn = false; } } else remote.end(); }
+inline String MainView::remoteReply(const String& m, const String& target, int& status) {
+    StringArray seg = StringArray::fromTokens(target.upToFirstOccurrenceOf("?", false, false), "/", ""); seg.removeEmptyStrings(); for (auto& s : seg) s = URL::removeEscapeChars(s);
+    auto err = [&status] (int c, const String& t) { status = c; return String("{\"error\":\"" + t + "\"}"); };
+    if (seg.size() == 1 && seg[0] == "status") { if (m != "GET") return err(405, "use GET");
+        var o = vobj(); vset(o, "live", (bool) video.streaming); vset(o, "recording", (bool) video.recording); vset(o, "audioScene", e.scenes.isEmpty() ? String() : e.scenes[e.scI].name);
+        Array<var> ps, as; for (auto& p : picScenes) ps.add(p.name); for (auto& s : e.scenes) as.add(s.name); vset(o, "pictureScenes", var(ps)); vset(o, "audioScenes", var(as)); status = 200; return JSON::toString(o, true); }
+    if (seg.size() == 2 && m == "POST" && seg[0] == "picture-scene") { for (auto& p : picScenes) if (p.name == seg[1]) { loadPicScene(seg[1]); status = 200; return "{\"ok\":true}"; } return err(404, "no such picture scene"); }
+    if (seg.size() == 2 && m == "POST" && seg[0] == "audio-scene") { int i = -1; if (seg[1] == "next") i = e.scI + 1; else if (seg[1] == "prev") i = e.scI - 1; else if (seg[1].containsOnly("0123456789") && seg[1].getIntValue() >= 1) i = seg[1].getIntValue() - 1; else for (int k = 0; k < e.scenes.size(); ++k) if (e.scenes[k].name == seg[1]) i = k;
+        if (i < 0 && seg[1] != "prev") return err(404, "no such audio scene"); if (i >= e.scenes.size() && seg[1] != "next") return err(404, "no such audio scene"); e.sceneLoad(i); status = 200; return "{\"ok\":true}"; }
+    return err(404, "unknown request: GET /status, POST /picture-scene/NAME, POST /audio-scene/NAME or next or prev or a number"); }
+inline void MainView::remoteDialog() { auto* d = new Dialog(*this, 780, 400, "REMOTE CONTROL"); const float x = d->panel.getX() + 22; float y = d->panel.getY() + 58;
+    d->label("Lets another program on THIS computer switch scenes, for example a Stream Deck plugin or a script. Nothing leaves the computer.", { x, y, 740, 20 }, true, 12); y += 22;
+    d->label("It can switch scenes and read the status. It can not start or stop a stream. Programs need the token below; web pages can not use it.", { x, y, 740, 20 }, true, 12); y += 34;
+    d->label("REMOTE CONTROL", { x, y, 170, 24 }); d->btn("ON", { x + 176, y, 70, 24 }, [this] { if (remoteToken.length() < 16) remoteToken = Remote::newToken(); remoteOn = true; remoteApply(); if (saveSettings) saveSettings(); remoteDialog(); }, [this] { return remoteOn; }, "Starts the little server on this computer.");
+    d->btn("OFF", { x + 252, y, 70, 24 }, [this] { remoteOn = false; remoteApply(); if (saveSettings) saveSettings(); remoteDialog(); }, [this] { return ! remoteOn; }, "Stops it. Nothing listens.");
+    d->label(remoteOn ? "Listening on 127.0.0.1 port " + String(remotePort) : String("Off, nothing listens"), { x + 340, y, 380, 24 }); y += 36;
+    d->label("PORT", { x, y, 170, 24 }); d->btn(String(remotePort), { x + 176, y, 90, 24 }, [this] { askText("Port (1024 to 65535)", String(remotePort), [this] (String v) { const int p = v.getIntValue(); if (p >= 1024 && p <= 65535) { remotePort = p; if (remoteOn) remoteApply(); if (saveSettings) saveSettings(); } remoteDialog(); }); }, nullptr, "The port to listen on. Change it if another program uses 7733."); y += 36;
+    d->label("TOKEN", { x, y, 170, 24 }); d->btn("COPY", { x + 176, y, 90, 24 }, [this] { if (remoteToken.length() < 16) remoteToken = Remote::newToken(); SystemClipboard::copyTextToClipboard(remoteToken); if (saveSettings) saveSettings(); say("Token copied"); }, nullptr, "Copies the secret token. Treat it like a password.");
+    d->btn("NEW TOKEN", { x + 272, y, 120, 24 }, [this] { remoteToken = Remote::newToken(); if (remoteOn) remoteApply(); if (saveSettings) saveSettings(); say("New token made, copy it again"); }, nullptr, "Makes a new token. Programs that had the old one stop working."); y += 40;
+    d->label("What a program sends (the Authorization header carries the token):", { x, y, 740, 20 }, true, 12); y += 22;
+    d->label("GET  /status", { x + 20, y, 700, 20 }, true, 12); y += 20; d->label("POST /picture-scene/NAME", { x + 20, y, 700, 20 }, true, 12); y += 20; d->label("POST /audio-scene/NAME  (or next, prev, or a number from 1)", { x + 20, y, 700, 20 }, true, 12); y += 28;
+    d->label("Example: curl -H \"Authorization: Bearer YOUR_TOKEN\" http://127.0.0.1:" + String(remotePort) + "/status", { x, y, 740, 20 }, true, 12);
+    d->btn("CLOSE", { d->panel.getRight() - 112, d->panel.getBottom() - 44, 90, 28 }, [d] { d->close(); }); showDialog(d); }
 }

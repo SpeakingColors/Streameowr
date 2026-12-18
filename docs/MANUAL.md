@@ -182,6 +182,16 @@ A pad can show a Screen too: right click the pad, Picture action, then the scree
 SCENES... (on the picture side) saves the whole picture as a named picture scene: the three sources (a camera by its name, a window by its program and title, the screen, a web page by its address), corners, size, keying, crop, text and the Screen. Press a scene to switch to it; a window or camera that is not there is skipped with a note. UPDATE saves the picture as it is now into that scene. A pad can switch to a picture scene (Picture action).
 "AUDIO SCENES KEEP THE PICTURE TOO": with YES, saving an audio scene (SAVE, or Export in SCENES) puts the picture layout into it, and loading that scene brings the picture back. Switching a picture scene restarts the picture for about a second; while LIVE the sites reconnect. Screens switch without a restart.
 
+**Scene rules.** In the PICTURE SCENES window, WHEN GO LIVE STARTS and WHEN GO LIVE STOPS each take a picture scene. Pressing GO LIVE switches to the first one in the same start, so the sites connect only once; stopping the stream switches to the second. Leave a rule on "(nothing)" to change nothing. Renaming a scene keeps the rules pointing at it. For a switch while you play, give a pad the action "pscene:NAME" (see Actions), or switch from your MIDI controller.
+
+**Remote control (off by default).** PICTURE SCENES, REMOTE CONTROL... lets another program on this computer, such as a Stream Deck plugin or a script, switch scenes. It listens on 127.0.0.1 only (not on your network) and every request needs the secret token in an Authorization header. Web pages can not use it: browsers cannot send that header to another site, and requests that carry an Origin header or another host name are refused. It can switch scenes and read the status; it can not start or stop a stream. Turn it ON, press COPY to copy the token, and treat the token like a password; NEW TOKEN replaces it. What a program can send (replace YOUR_TOKEN and the port):
+
+- GET  /status : live, recording, the scene names
+- POST /picture-scene/NAME : switch to that picture scene
+- POST /audio-scene/NAME : switch to that audio scene; or next, prev, or a number from 1
+
+Example: `curl -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:7733/status`
+
 ## 9h. Replay
 REPLAY keeps the last seconds of the program picture on disk while the picture runs (in the app data folder, as a ring of 2 second pieces that is cleaned up when the picture stops). SAVE REPLAY writes them into one MP4 file in your Videos folder, Streameowr, without encoding again, so the stream and the recording do not stutter. The length is set in STREAM SETUP: 15, 30 (the default), 60 or 120 seconds. While live, the replay shares the stream's encode. A pad can save a replay (Picture action, Save replay), and a pad can be MIDI learned, so a button on your controller can do it.
 Changing the picture (a new source, ADJUST, a picture scene) restarts the replay.

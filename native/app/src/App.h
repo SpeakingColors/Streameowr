@@ -2,6 +2,7 @@
 #pragma once
 #include "Ui.h"
 #include "Video.h"
+#include "Remote.h"
 #define SMW_CAMERA 0
 namespace smw {
 inline const char* kVersion = SMW_VERSION;
@@ -66,7 +67,7 @@ public:
    #endif
     String camName[2], updNote; Rectangle<float> camRect[2]; Video video { e }; VirtOuts virt; int virtTick = 0;
     // picture scenes: named picture layouts; "scPic": audio scenes keep the picture layout too
-    struct PicScene { String name; var d; }; Array<PicScene> picScenes; bool scPic = false; var pendingLayout; bool adjDirty = false; std::unique_ptr<Component> scrEd; int pollTick = 0;
+    struct PicScene { String name; var d; }; Array<PicScene> picScenes; bool scPic = false; String ruleLive, ruleEnd; Remote remote; bool remoteOn = false; int remotePort = 7733; String remoteToken; void remoteDialog(); void remoteApply(); String remoteReply(const String& m, const String& target, int& status); var pendingLayout; bool adjDirty = false; std::unique_ptr<Component> scrEd; int pollTick = 0;
     var picLayout() const; void applyPicLayout(const var& v, bool now); void picAction(const String& a); void doSaveReplay(); void loadPicScene(const String& name);
     void streamSetupDialog(); void adjustDialog(int slot); void screensDialog(); void openScreenEditor(int i); void picScenesDialog(); void webPageAsk(int slot);
     Video::Src& slotSrc(int k) { return k == 0 ? video.mainSrc : k == 1 ? video.pipSrc : video.thirdSrc; }
@@ -96,7 +97,7 @@ public:
         cheekL = ImageFileFormat::loadFrom(BinaryData::cheek_l_png, BinaryData::cheek_l_pngSize); cheekR = ImageFileFormat::loadFrom(BinaryData::cheek_r_png, BinaryData::cheek_r_pngSize);
         setWantsKeyboardFocus(true); addAndMakeVisible(over); onTip = [this] (Wg* w, bool on) { if (on) { tipW = w; tipT = Time::getMillisecondCounterHiRes(); } else if (tipW == w) { tipW = nullptr; over.repaint(); } };
         e.virtAvail = VirtOuts::available(); e.onPadFx = [this] (Pad& pd) { if (video.wanted) video.fire(pd.vfx, pd.name, pd.col); }; e.onPadPic = [this] (Pad& pd) { picAction(pd.pic); }; e.snapPic = [this] { return scPic ? picLayout() : var(); }; e.applyPic = [this] (const var& v) { applyPicLayout(v, true); }; if (video.available()) video.encProbe.startThread(Thread::Priority::low); e.onChange = [this] { rebuild(); }; e.onLearned = [this] { repaint(); if (saveSettings) saveSettings(); }; applyLook(); rebuildNow(); startTimerHz(30); }
-    ~MainView() override { stopTimer(); scrEd.reset(); e.onPadFx = nullptr; e.onPadPic = nullptr; e.snapPic = nullptr; e.applyPic = nullptr; video.stopAll(); virt.clear(e); padSurf = nullptr; vidSurf = nullptr; padWin.reset(); vidWin.reset(); e.onChange = nullptr; e.onLearned = nullptr; e.setScope(nullptr); }
+    ~MainView() override { remote.end(); stopTimer(); scrEd.reset(); e.onPadFx = nullptr; e.onPadPic = nullptr; e.snapPic = nullptr; e.applyPic = nullptr; video.stopAll(); virt.clear(e); padSurf = nullptr; vidSurf = nullptr; padWin.reset(); vidWin.reset(); e.onChange = nullptr; e.onLearned = nullptr; e.setScope(nullptr); }
     void applyLook() { menuLook.bg = tok("panel2"); menuLook.line = tok("line"); menuLook.text = tok("text"); menuLook.hi = tok("sel"); menuLook.hiText = tok("title");
         for (int id : { (int) AlertWindow::backgroundColourId, (int) ComboBox::backgroundColourId, (int) TextEditor::backgroundColourId, (int) ListBox::backgroundColourId, (int) TextButton::buttonColourId }) menuLook.setColour(id, tok("panel2")); for (int id : { (int) AlertWindow::textColourId, (int) ComboBox::textColourId, (int) TextEditor::textColourId, (int) Label::textColourId, (int) TextButton::textColourOffId, (int) ListBox::textColourId, (int) ToggleButton::textColourId }) menuLook.setColour(id, tok("text")); menuLook.setColour(AlertWindow::outlineColourId, tok("line")); menuLook.setColour(PopupMenu::backgroundColourId, tok("panel2")); menuLook.setColour(ResizableWindow::backgroundColourId, tok("panel")); menuLook.setColour(ComboBox::outlineColourId, tok("line")); menuLook.setColour(TextEditor::outlineColourId, tok("line")); menuLook.setColour(ToggleButton::tickColourId, tok("a1")); }
     void say(const String& t) { toast = { t, Time::getMillisecondCounterHiRes() + 2600 }; over.repaint(); }
