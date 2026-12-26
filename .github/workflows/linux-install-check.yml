@@ -12,4 +12,5 @@ jobs:
           curl -fsSL --retry 5 -o older.flatpak https://github.com/SpeakingColors/Streameowr/releases/download/v0.10.6/Streameowr-linux.flatpak
           bash packaging/flatpak/check.sh new.flatpak older.flatpak
       - name: Double click in Bazaar (the app store of Bazzite)
+        if: always()
         run: bash packaging/flatpak/check-bazaar.sh new.flatpak
