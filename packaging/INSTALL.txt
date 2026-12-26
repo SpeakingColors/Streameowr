@@ -23,7 +23,7 @@ macOS
 
 LINUX
   Double click linux/Streameowr-linux.flatpak and press Install. That is all: ffmpeg and everything else is inside.
-  No password, no terminal. The first time it also fetches a shared part (the Freedesktop runtime) from Flathub, so be online.
+  No terminal. Your app store may ask for your password, because it installs for the whole computer. The first time it also fetches a shared part (the Freedesktop runtime) from Flathub, so be online.
   Then start Streameowr from your application menu.
   Or let Studio 87 Gear Updater do it: find Streameowr in the list and press Install.
   Update: double click the newer file, or press UPDATE in Gear Updater. Your scenes and settings stay.

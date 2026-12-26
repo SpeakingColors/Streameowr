@@ -225,9 +225,9 @@ The page on the website looks and works the same, but a browser cannot reach you
 
 ## Install on Linux
 
-**Double click:** download `Streameowr-linux.flatpak`, double click it, press Install. Your app store opens it: Bazaar on Bazzite, Discover on KDE, Software on GNOME. No terminal and no password.
+**Double click:** download `Streameowr-linux.flatpak`, double click it, press Install. Your app store opens it: Bazaar on Bazzite, Discover on KDE, Software on GNOME. No terminal. It may ask for your password, because the store installs for the whole computer.
 
-**Or with Studio 87 Gear Updater:** find Streameowr in the list and press Install.
+**Or with Studio 87 Gear Updater:** find Streameowr in the list and press Install. That way needs no password.
 
 - ffmpeg (x264, NVIDIA NVENC, VA-API) and the PipeWire tools are inside. The first install also fetches a shared part, the Freedesktop runtime, from Flathub, so that one time you need to be online.
 - **Update:** press UPDATE in Settings (it downloads and checks the new file, then opens it for you to press Install), use Gear Updater, or double click a newer file. Scenes and settings stay.
