@@ -83,7 +83,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: flatpak, path: out }
       - name: Install, open, update, remove
-        run: bash packaging/flatpak/check.sh out/Streameowr-linux.flatpak
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o older.flatpak https://github.com/SpeakingColors/Streameowr/releases/download/v0.10.6/Streameowr-linux.flatpak
+          bash packaging/flatpak/check.sh out/Streameowr-linux.flatpak older.flatpak
       - name: Double click in Bazaar (the app store of Bazzite)
         continue-on-error: true
         run: bash packaging/flatpak/check-bazaar.sh out/Streameowr-linux.flatpak
