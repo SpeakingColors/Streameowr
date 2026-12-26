@@ -1,0 +1,15 @@
+# Installs the released Linux file on a clean computer, the way a user does. Run by hand.
+name: linux-install-check
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL --retry 5 -o new.flatpak https://github.com/SpeakingColors/Streameowr/releases/latest/download/Streameowr-linux.flatpak
+          curl -fsSL --retry 5 -o older.flatpak https://github.com/SpeakingColors/Streameowr/releases/download/v0.10.6/Streameowr-linux.flatpak
+          bash packaging/flatpak/check.sh new.flatpak older.flatpak
+      - name: Double click in Bazaar (the app store of Bazzite)
+        run: bash packaging/flatpak/check-bazaar.sh new.flatpak

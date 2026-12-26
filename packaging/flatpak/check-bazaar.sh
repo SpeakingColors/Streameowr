@@ -11,7 +11,9 @@ flatpak run --env=GSK_RENDERER=cairo --filesystem="$(dirname "$f")" --command=ba
 see() { import -window root s.png; convert s.png -resize 200% -colorspace gray s2.png; tesseract s2.png - --psm 11 tsv 2>/dev/null > s.tsv; tesseract s2.png - --psm 11 2>/dev/null | tr -s '\n' ' '; }
 for i in $(seq 1 20); do sleep 5; t=$(see); echo "$t" | grep -qi "streameowr" && break; done
 echo "::notice::Bazaar $v shows: $(echo "$t" | head -c 700)"
-xy=$(awk -F'\t' '$12=="Install"{x=int(($7+$9/2)/2); y=int(($8+$10/2)/2)} END{print x, y}' s.tsv); echo "install button at $xy"
-[ -n "${xy// /}" ] && xdotool mousemove $xy click 1
+# the button is white on blue: read the negative too, and take the word Install that stands alone
+btn() { for n in "" "-negate"; do convert s.png -resize 300% -colorspace gray $n -threshold ${1}% s3.png; tesseract s3.png - --psm 11 tsv 2>/dev/null | awk -F'\t' '$12=="Install"{print int(($7+$9/2)/3), int(($8+$10/2)/3)}'; done; }
+sleep 3; see >/dev/null; for th in 50 35 65 80; do xy=$(btn $th | tail -1); [ -n "$xy" ] && break; done; echo "::notice::install button at: $xy"
+if [ -n "$xy" ]; then xdotool mousemove $xy; sleep 1; xdotool click 1; else xdotool key Tab; sleep 1; xdotool key Return; fi
 for i in $(seq 1 24); do sleep 5; flatpak info $id >/dev/null 2>&1 && break; done
 if flatpak info $id > in.log 2>&1; then echo "::notice::Bazaar installed it: $(grep -E 'Version|Installation|Origin' in.log | tr -s ' \n' ' '); window: $(see | head -c 300)"; else echo "::warning::not installed through Bazaar here: $(see | head -c 500) LOG $(tail -n 4 bz.log | tr '\n' ' ' | head -c 700)"; exit 1; fi
