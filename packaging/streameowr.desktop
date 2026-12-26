@@ -6,3 +6,4 @@ Exec=Streameowr
 Icon=streameowr
 Categories=AudioVideo;Audio;Mixer;
 Terminal=false
+StartupWMClass=Streameowr

@@ -10,7 +10,8 @@
     <p>Free and open source all-in-one streamer tool: a sound mixer with pads, a picture desk with scenes, green screen, replay and streaming to several sites. It collects nothing.</p>
   </description>
   <launchable type="desktop-id">io.github.SpeakingColors.Streameowr.desktop</launchable>
+  <categories><category>AudioVideo</category></categories>
   <url type="homepage">https://github.com/SpeakingColors/Streameowr</url>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.10.0" date="2026-12-07"/></releases>
+  <releases><release version="0.10.7" date="2026-12-26"/></releases>
 </component>

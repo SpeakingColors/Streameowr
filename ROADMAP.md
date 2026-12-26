@@ -59,4 +59,5 @@ Untested on real hardware: GPU encoders, real camera modes, web pages on Windows
 ## Flatpak (0.10.1)
 
 Done: `packaging/flatpak` (ffmpeg 8.1.4, PipeWire tools, runtime 25.08), `.github/workflows/flatpak.yml` builds it, runs the self test inside and uploads `Streameowr-linux.flatpak` to a release.
-Not done: real desktop test (Wayland screen, camera, GPU); Flathub submission; in-app update; browser for web pages.
+Done (0.10.7): built inside the release run and put in the zip (Gear Updater), checked on a clean computer, UPDATE downloads and opens the new file.
+Not done: real desktop test (Wayland screen, camera, GPU); Flathub submission; browser for web pages.

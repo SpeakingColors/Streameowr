@@ -16,6 +16,11 @@ struct Stage : Component { MainView& mv; Stage(MainView& m) : mv(m) { addAndMake
 class Updater : private Thread { public:
     MainView& mv; String url, sha; Updater(MainView& m) : Thread("updates"), mv(m) {} ~Updater() override { stopThread(4000); }
     int mode = 0; void check() { if (isThreadRunning()) return; mode = 0; startThread(); } void install() { if (isThreadRunning() || url.isEmpty()) return; mode = 1; startThread(); }
+    static bool inFlatpak() { return File("/.flatpak-info").existsAsFile(); }
+    // The Downloads folder under its real (translated) name; /tmp inside a Flatpak cannot be seen by the app store.
+    static File downloads() { const File home = File::getSpecialLocation(File::userHomeDirectory); const String x = SystemStats::getEnvironmentVariable("XDG_CONFIG_HOME", {}); File r = home.getChildFile("Downloads");
+        for (auto& l : StringArray::fromLines((File::isAbsolutePath(x) ? File(x) : home.getChildFile(".config")).getChildFile("user-dirs.dirs").loadFileAsString())) if (l.trim().startsWith("XDG_DOWNLOAD_DIR=")) { const String d = l.fromFirstOccurrenceOf("=", false, false).trim().unquoted().replace("$HOME", home.getFullPathName()); if (File::isAbsolutePath(d) && File(d).isDirectory()) r = File(d); }
+        r.createDirectory(); return r; }
     static int cmp(const String& a, const String& b) { auto x = StringArray::fromTokens(a, ".", ""), y = StringArray::fromTokens(b, ".", ""); for (int i = 0; i < 3; ++i) { const int d = x[i].getIntValue() - y[i].getIntValue(); if (d) return d; } return 0; }
     static String fetch(const String& u) { int status = 0; auto in = URL(u).createInputStream(URL::InputStreamOptions(URL::ParameterHandling::inAddress).withConnectionTimeoutMs(8000).withNumRedirectsToFollow(6).withStatusCode(&status)); if (! in || status >= 400) return {}; return in->readEntireStreamAsString(); }
     void run() override { auto note = [this] (const String& t) { MessageManager::callAsync([this, t] { mv.updNote = t; }); };
@@ -29,13 +34,14 @@ class Updater : private Thread { public:
                #else
                 "linux";
                #endif
-            const var f = o["files"][os]; if (cmp(v, kVersion) > 0 && f.isObject() && f["url"].toString().startsWith("https://github.com/SpeakingColors/Streameowr/releases/")) { const String u = f["url"].toString(), s = f["sha256"].toString(); MessageManager::callAsync([this, v, u, s] { url = u; sha = s; mv.updVersion = v; mv.updReady = true; mv.over.repaint(); }); } else note("You have the newest version"); return; }
-        if (File("/.flatpak-info").existsAsFile()) { MessageManager::callAsync([this] { mv.updReady = false; mv.updNote = "Opened the download page: install the new .flatpak file from there"; URL("https://github.com/SpeakingColors/Streameowr/releases/latest").launchInDefaultBrowser(); }); return; }   // a Flatpak cannot replace itself
+            const var f = o["files"][inFlatpak() ? "flatpak" : os]; if (cmp(v, kVersion) > 0 && f.isObject() && f["url"].toString().startsWith("https://github.com/SpeakingColors/Streameowr/releases/")) { const String u = f["url"].toString(), s = f["sha256"].toString(); MessageManager::callAsync([this, v, u, s] { url = u; sha = s; mv.updVersion = v; mv.updReady = true; mv.over.repaint(); }); } else note("You have the newest version"); return; }
         note("Downloading..."); int status = 0; auto in = URL(url).createInputStream(URL::InputStreamOptions(URL::ParameterHandling::inAddress).withConnectionTimeoutMs(15000).withNumRedirectsToFollow(6).withStatusCode(&status)); if (! in || status >= 400) { note("Download failed"); return; }
-        const File dst = File::getSpecialLocation(File::tempDirectory).getChildFile(URL(url).getFileName()); dst.deleteFile(); { FileOutputStream out(dst); if (! out.openedOk()) { note("Could not save the download"); return; } out.writeFromInputStream(*in, -1); }
+        const File dst = (inFlatpak() ? downloads() : File::getSpecialLocation(File::tempDirectory)).getChildFile(URL(url).getFileName()); dst.deleteFile(); { FileOutputStream out(dst); if (! out.openedOk()) { note("Could not save the download"); return; } out.writeFromInputStream(*in, -1); }
         if (threadShouldExit()) return; if (SHA256(dst).toHexString().compareIgnoreCase(sha) != 0) { dst.deleteFile(); note("The download did not match its checksum, so it was thrown away"); return; }
         MessageManager::callAsync([this, dst] { mv.updReady = false; mv.updNote = "Starting the installer";
            #if JUCE_LINUX
+            // a Flatpak cannot replace itself: hand the checked file to the app store, the same as a double click on it
+            if (inFlatpak()) { ChildProcess p; const bool ok = p.start(StringArray { "xdg-open", dst.getFullPathName() }) && p.waitForProcessToFinish(8000) && p.getExitCode() == 0; mv.updNote = ok ? "Press Install in the window that opens" : "Saved in Downloads: double click " + dst.getFileName(); return; }
             dst.setExecutePermission(true); dst.revealToUser();
            #else
             dst.startAsProcess();

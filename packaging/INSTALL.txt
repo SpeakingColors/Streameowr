@@ -22,10 +22,14 @@ macOS
   The app also shows this command, with a COPY button, when ffmpeg is missing (VIDEO, FFMPEG WAS NOT FOUND).
 
 LINUX
-  Unpack linux\Streameowr-linux.tar.gz anywhere and start the file "Streameowr" inside.
-  Optional menu entry: copy streameowr.desktop to ~/.local/share/applications and streameowr.png to ~/.local/share/icons,
-  and put the Streameowr file somewhere on your PATH (for example ~/.local/bin).
-  For pictures, recording and streaming, install ffmpeg with your package manager.
+  Double click linux/Streameowr-linux.flatpak and press Install. That is all: ffmpeg and everything else is inside.
+  No password, no terminal. The first time it also fetches a shared part (the Freedesktop runtime) from Flathub, so be online.
+  Then start Streameowr from your application menu.
+  Or let Studio 87 Gear Updater do it: find Streameowr in the list and press Install.
+  Update: double click the newer file, or press UPDATE in Gear Updater. Your scenes and settings stay.
+  Remove: in your app store (Bazaar, Discover, Software), Installed, Streameowr, Remove.
+  Web pages as a picture (alerts, chat) do not work in this version yet; for that use Streameowr-linux.tar.gz from the
+  release page: it needs no install, but needs ffmpeg and a Chrome type browser on the computer.
   CAMERA OUT (the program picture as a camera in other apps) needs a v4l2loopback device. Make one with:
     sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Streameowr" exclusive_caps=1
   Bazzite, Aurora and Bluefin normally ship that module already. Other Fedora Atomic desktops need the v4l2loopback
@@ -35,7 +39,8 @@ YOUR FILES
   Scenes and settings are kept in:
     Windows  %APPDATA%\Studio 87\Streameowr
     macOS    ~/Library/Application Support/Studio 87/Streameowr
-    Linux    ~/.config/Studio 87/Streameowr
+    Linux    ~/.var/app/io.github.SpeakingColors.Streameowr/config/Studio 87/Streameowr
+             (~/.config/Studio 87/Streameowr for the tar.gz version)
   Uninstalling keeps them unless you choose to delete them.
 
 UPDATES

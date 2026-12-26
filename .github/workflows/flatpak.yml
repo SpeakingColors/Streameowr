@@ -2,6 +2,9 @@
 # With a tag (for example v0.10.0) the file is also added to that release.
 name: flatpak
 on:
+  workflow_call:      # release.yml: the Flatpak goes into the release zip, where Gear Updater looks for it
+    inputs:
+      tag: { type: string, required: false, default: "" }
   workflow_dispatch:
     inputs:
       tag: { description: "Release tag to add the file to (empty = only build)", required: false, default: "" }
@@ -22,7 +25,8 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Version from the tag
         run: |
-          ver="${TAGIN#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak; fi
+          ver="${TAGIN#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" native/app/CMakeLists.txt; rm -f native/app/CMakeLists.txt.bak
+            sed -i -E "s/<release version=\"[0-9.]+\" date=\"[0-9-]+\"/<release version=\"$ver\" date=\"$(date -u +%F)\"/" packaging/flatpak/$ID.metainfo.xml; grep "<release " packaging/flatpak/$ID.metainfo.xml; fi      # app stores show this version
       - uses: actions/cache@v4
         with:
           path: .flatpak-builder
@@ -67,6 +71,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: flatpak, path: "out/*" }
       - name: Add to the release
-        if: ${{ inputs.tag != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'flatpak' && inputs.tag != '' }}
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release upload "$TAGIN" out/Streameowr-linux.flatpak --clobber -R "$GITHUB_REPOSITORY"
+
+  clean-computer:      # what a user has: Flatpak and nothing else. Same command as Gear Updater, then an update over it, then a double click in Bazaar.
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: flatpak, path: out }
+      - name: Install, open, update, remove
+        run: bash packaging/flatpak/check.sh out/Streameowr-linux.flatpak
+      - name: Double click in Bazaar (the app store of Bazzite)
+        continue-on-error: true
+        run: bash packaging/flatpak/check-bazaar.sh out/Streameowr-linux.flatpak

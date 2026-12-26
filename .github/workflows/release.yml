@@ -140,11 +140,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: "out/*" }
 
+  flatpak:
+    permissions: { contents: write }
+    uses: ./.github/workflows/flatpak.yml
+    with: { tag: "${{ inputs.tag || github.ref_name }}" }
+
   package:
     permissions:
       contents: write
-    needs: [manual, windows, macos, linux]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    needs: [manual, windows, macos, linux, flatpak]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.flatpak.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,7 +164,7 @@ jobs:
           ver="${tag#v}"; d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux" rel
           cp parts/windows/*.exe "$d/windows/"; cp parts/windows/*.exe rel/
           if ls parts/macos/*.pkg >/dev/null 2>&1; then cp parts/macos/*.pkg "$d/macos/"; cp parts/macos/*.pkg rel/; fi
-          cp parts/linux/* "$d/linux/"; cp parts/linux/* rel/
+          cp parts/flatpak/*.flatpak "$d/linux/"; cp parts/flatpak/*.flatpak rel/; cp parts/linux/* rel/      # in the zip: one Linux file, the one to double click
           cp parts/manual/*.pdf "$d/"; cp parts/manual/*.pdf rel/; cp LICENSE packaging/INSTALL.txt "$d/"
           (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
           zip -r "rel/$d.zip" "$d"
@@ -170,7 +175,7 @@ jobs:
           def ent(fn):
               p = "rel/" + fn
               return {'url': base + '/' + fn, 'sha256': hashlib.sha256(open(p, 'rb').read()).hexdigest()} if os.path.exists(p) else None
-          files = {k: v for k, v in {'windows': ent('Streameowr-Setup.exe'), 'macos': ent('Streameowr-macOS.pkg'), 'linux': ent('Streameowr-linux.tar.gz')}.items() if v}
+          files = {k: v for k, v in {'windows': ent('Streameowr-Setup.exe'), 'macos': ent('Streameowr-macOS.pkg'), 'linux': ent('Streameowr-linux.tar.gz'), 'flatpak': ent('Streameowr-linux.flatpak')}.items() if v}
           json.dump({'version': ver, 'notes': open('release/NOTES.md').read()[:1500], 'files': files}, open("rel/latest.json", 'w'), indent=1)
           PY
           python3 - <<'PY'

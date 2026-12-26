@@ -1,5 +1,11 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.7
+- Linux: installing is a double click. Download Streameowr-linux.flatpak, double click it, press Install. Everything it needs comes along, ffmpeg included.
+- Linux: Studio 87 Gear Updater can install and update it now. Before, the file was missing from the zip Gear Updater downloads, so it only opened a folder.
+- Linux: UPDATE in Settings downloads and checks the new version and opens it for you, instead of sending you to a web page.
+- Linux: your app store shows the right version number.
+
 New in 0.10.6
 - Scene rules: in PICTURE SCENES, pick a picture scene for when GO LIVE starts and one for when it stops. The switch happens in the same start, so the sites connect once.
 - Remote control, off by default: a small server on this computer only (127.0.0.1) with a secret token, so a Stream Deck plugin or a script can switch picture and audio scenes and read the status. It can not start or stop a stream. Web pages can not use it. The self test checks that a missing or wrong token, a browser request and a foreign host name are all refused.

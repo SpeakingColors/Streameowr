@@ -223,10 +223,15 @@ Changing the picture (a new source, ADJUST, a picture scene) restarts the replay
 ## 12. The web page version
 The page on the website looks and works the same, but a browser cannot reach your sound card, so channels there only play test sounds.
 
-## Install on Linux with the Flatpak
+## Install on Linux
 
-- Download `Streameowr-linux.flatpak` from the release page and install it: `flatpak install --user Streameowr-linux.flatpak`. Start it from the app menu or with `flatpak run io.github.SpeakingColors.Streameowr`.
-- It has ffmpeg (x264, NVIDIA NVENC, VA-API) and the PipeWire tools inside. The first install fetches the Freedesktop 25.08 runtime from Flathub, so it is not fully offline.
-- Remove it with `flatpak uninstall --user io.github.SpeakingColors.Streameowr`. Settings live in `~/.var/app/io.github.SpeakingColors.Streameowr/`; add `--delete-data` to remove them too.
-- It cannot update itself: the update button opens the release page.
+**Double click:** download `Streameowr-linux.flatpak`, double click it, press Install. Your app store opens it: Bazaar on Bazzite, Discover on KDE, Software on GNOME. No terminal and no password.
+
+**Or with Studio 87 Gear Updater:** find Streameowr in the list and press Install.
+
+- ffmpeg (x264, NVIDIA NVENC, VA-API) and the PipeWire tools are inside. The first install also fetches a shared part, the Freedesktop runtime, from Flathub, so that one time you need to be online.
+- **Update:** press UPDATE in Settings (it downloads and checks the new file, then opens it for you to press Install), use Gear Updater, or double click a newer file. Scenes and settings stay.
+- **Remove:** in your app store, Installed, Streameowr, Remove. Settings live in `~/.var/app/io.github.SpeakingColors.Streameowr/`.
+- Not in this version: web pages as a picture. The `.tar.gz` on the release page can do that; it needs ffmpeg and a Chrome type browser on the computer.
+- If a double click opens nothing, use Gear Updater, or once in a terminal: `flatpak install --user Streameowr-linux.flatpak`
 - Not yet tried on a real desktop: screen capture under Wayland, cameras, graphics card access from inside the sandbox.

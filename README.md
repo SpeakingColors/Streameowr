@@ -4,6 +4,16 @@ A streamer's mixer, sound pad board and picture desk in one window. Part of the 
 
 ![Streameowr](docs/screenshot.png)
 
+## Download and install
+
+| System | File | Then |
+|---|---|---|
+| Windows | [Streameowr-Setup.exe](https://github.com/SpeakingColors/Streameowr/releases/latest/download/Streameowr-Setup.exe) | Double click, follow the steps |
+| macOS | [Streameowr-macOS.pkg](https://github.com/SpeakingColors/Streameowr/releases/latest/download/Streameowr-macOS.pkg) | Double click, follow the steps |
+| Linux | [Streameowr-linux.flatpak](https://github.com/SpeakingColors/Streameowr/releases/latest/download/Streameowr-linux.flatpak) | Double click, press Install |
+
+Or install and update it with [Studio 87 Gear Updater](https://github.com/SpeakingColors/gearupdater). Everything in one zip, with the manual: [Releases page](https://github.com/SpeakingColors/Streameowr/releases). Test builds: not tried on much real hardware yet.
+
 ## What it does
 
 - **Inputs on top, outputs under them, sound pads at the bottom, master on the right.**
@@ -36,9 +46,6 @@ Collects nothing. Goes online only for the update check (can be turned off), the
 AGPL-3.0-or-later. Forks are welcome and on their own: this repo takes no pull requests or issues.
 
 Support: https://ko-fi.com/studio87
-
-## Download
-Installers are on the [Releases page](https://github.com/SpeakingColors/Streameowr/releases). First test build: not tried on real hardware yet.
 
 ## Build it yourself
 `cmake -S native/app -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build`. After changing the page in `ui/`, run `python3 ui/build.py` and `python3 tools/export_native.py` so the app picks up the new layout.
