@@ -11,6 +11,7 @@ finish-args:
   - --socket=pulseaudio
   - --filesystem=xdg-run/pipewire-0
   - --device=all
+  - --talk-name=com.canonical.AppMenu.Registrar   # File, Edit, View in the top bar of KDE
   - --share=network
   - --filesystem=xdg-videos
   - --filesystem=xdg-music

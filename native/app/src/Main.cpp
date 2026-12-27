@@ -1,6 +1,10 @@
 // Streameowr: streamer mixer, sound pads and picture desk. Studio 87. AGPL-3.0-or-later.
 // No telemetry. The only network use is the update check, which the user can switch off in Settings.
 #include "PicViews.h"
+#include "AppMenu.h"
+#if JUCE_LINUX
+ #include "GlobalMenu.h"
+#endif
 #if ! defined(_WIN32)
 #include <sys/stat.h>
 #endif
@@ -66,9 +70,25 @@ class Window : public DocumentWindow { public:
             if (vv["screens"].isArray()) for (auto& x : *vv["screens"].getArray()) for (auto& sc : V.screens) if (sc.id == x["id"].toString()) sc.fromVar(x);
             if (vv["layout"].isObject()) mv->pendingLayout = vv["layout"]; if (vv["pscenes"].isArray()) for (auto& x : *vv["pscenes"].getArray()) if (x["name"].toString().isNotEmpty() && x["d"].isObject()) mv->picScenes.add({ x["name"].toString().substring(0, 30), x["d"] }); mv->scPic = (bool) vv["scPic"]; mv->ruleLive = vv["ruleLive"].toString(); mv->remotePort = jlimit(1024, 65535, vv["remotePort"].isInt() ? (int) vv["remotePort"] : 7733); mv->remoteToken = vv["remoteToken"].toString(); mv->remoteOn = (bool) vv["remoteOn"] && mv->remoteToken.length() >= 16; if (mv->remoteOn) mv->remoteApply(); mv->ruleEnd = vv["ruleEnd"].toString(); V.corner = jlimit(0, 3, (int) vv["corner"]); V.pipSize = jlimit(0, 2, (int) vv["size"]); if (vv["tracks"].isArray() && vv["tracks"].size() > 0) { V.tracks.clear(); for (auto& t : *vv["tracks"].getArray()) if (V.tracks.size() < 4) V.tracks.addIfNotAlreadyThere(jlimit(0, MAXCH - 1, (int) t)); } }
         mv->saveSettings = [this] { save(); }; mv->checkUpdates = [this] { upd->check(); }; mv->installUpdate = [this] { upd->install(); }; mv->defaultSize = [this] { userZ = defaultScale(); fit(userZ); }; mv->onSize = [this] { if (ready && std::abs(lastW - mv->W) > 0.5f) { lastW = mv->W; if (isFullScreen() || isKioskMode()) stage->resized(); else fit(userZ); } else if (ready) stage->resized(); };
+        menus = std::make_unique<AppMenu>(*mv, AppMenu::Hooks { [this] { return (int) std::lround(userZ * 100); }, [this] (int p) { if (isFullScreen()) setFullScreen(false); userZ = p > 0 ? (float) p / 100.0f : defaultScale(); fit(userZ); }, [this] { return isFullScreen(); }, [this] { setFullScreen(! isFullScreen()); } }); mv->menuKey = [this] (const KeyPress& k) { return menus->key(k); };
+       #if JUCE_MAC
+        MenuBarModel::setMacMainMenu(menus.get());
+       #elif JUCE_LINUX
+        global = std::make_unique<GlobalMenu>(*menus); global->window = this;
+       #endif
         setContentNonOwned(stage.get(), false); setResizable(true, true); setConstrainer(&con); lastW = mv->W; ready = true; float z = defaultScale(); if (s.isObject() && (double) s["zoom"] > 0.3) z = jmin((float) (double) s["zoom"], z / 0.94f); userZ = z; fit(z); centreWithSize(getWidth(), getHeight()); setVisible(true); mv->grabKeyboardFocus();
         if (set.upd == 1) Timer::callAfterDelay(2500, [this] { if (upd) upd->check(); }); }
-    ~Window() override { save(); upd.reset(); setContentNonOwned(nullptr, false); stage.reset(); mv.reset(); }
+    std::unique_ptr<AppMenu> menus;   // File, Edit, View, Mixer, Stream, Help in the desktop's own menu bar
+   #if JUCE_LINUX
+    std::unique_ptr<GlobalMenu> global;
+   #endif
+    ~Window() override { save();
+       #if JUCE_MAC
+        MenuBarModel::setMacMainMenu(nullptr);
+       #elif JUCE_LINUX
+        global.reset();
+       #endif
+        mv->menuKey = nullptr; menus.reset(); upd.reset(); setContentNonOwned(nullptr, false); stage.reset(); mv.reset(); }
     float lastW = 1500;
     // The size the person chose. Opening or closing the picture side changes the layout width: a maximized or full screen window stays as it is and only the drawing rescales; a normal window keeps this zoom, so it comes back to the same size instead of shrinking a little each time.
     float userZ = 1.0f; bool inFit = false;

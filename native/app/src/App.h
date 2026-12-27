@@ -60,7 +60,7 @@ class MainView : public Surface, public FileDragAndDropTarget, private Timer {
 public:
     String view = "mix"; int fxIn = -1, fxOut = -1; float W = 1500, H = 1160; std::unique_ptr<Dialog> dlg; MenuLook menuLook; std::function<void()> onSize, saveSettings, checkUpdates, installUpdate; String updVersion, updNotes; bool updReady = false;
     float lvl[2][MAXCH] {}, hold[2][MAXCH] {}; double holdT[2][MAXCH] {}; float mLvl[2] { -120, -120 }, mHold[2] { -120, -120 }; float fi = -120, fo = -120, grS = 0, ogS[3] {};
-    Image logo[12], brand[12], cheekL, cheekR, pic; Wg* tipW = nullptr; double tipT = 0; Toast toast; bool keyDown[NPAD] {};
+    Image logo[12], brand[12], cheekL, cheekR, pic; Wg* tipW = nullptr; double tipT = 0; Toast toast; bool keyDown[NPAD] {}, keyOff[NPAD] {};
     struct Over : Component { MainView& m; Over(MainView& mv) : m(mv) { setInterceptsMouseClicks(false, false); } void paint(Graphics& g) override; } over { *this };
    #if SMW_CAMERA
     std::unique_ptr<CameraDevice> cam[2]; std::unique_ptr<Component> camView[2];
@@ -244,9 +244,12 @@ public:
         if (e.touched && now - e.touchT < 60 && e.touched != lastHist) { lastHist = e.touched; e.history.add(e.touched->label.toLowerCase() + " " + e.touched->text()); while (e.history.size() > 30) e.history.remove(0); } if (now - e.touchT > 1500) lastHist = nullptr;
         if (++virtTick % 30 == 0) { virt.sync(e); video.pollDests(); } if (video.wanted && (virtTick & 1)) video.fxTick();
         tickAll(); if (dlg) dlg->tickAll(); if (padSurf) padSurf->tickAll(); if (vidSurf && video.frames.load() != lastVF) { lastVF = video.frames.load(); vidSurf->repaint(); } if ((tipW && set.tips && now - tipT > 550) || now < toast.until + 200) over.repaint();
-        const var keys = Model::m("keys"); if (! dlg && hasKeyboardFocus(true)) for (int i = 0; i < NPAD; ++i) { const bool d = KeyPress::isKeyCurrentlyDown(keys[i].toString().toLowerCase()[0]) || KeyPress::isKeyCurrentlyDown(keys[i].toString()[0]); if (d != keyDown[i]) { keyDown[i] = d; if (d) e.padDown(e.pads[i]); else e.padUp(e.pads[i]); } } }
+        const var keys = Model::m("keys"); const auto mk = ModifierKeys::getCurrentModifiersRealtime(); const bool mod = mk.isCtrlDown() || mk.isCommandDown() || mk.isAltDown(); if (! dlg && hasKeyboardFocus(true)) for (int i = 0; i < NPAD; ++i) { const bool dn = KeyPress::isKeyCurrentlyDown(keys[i].toString().toLowerCase()[0]) || KeyPress::isKeyCurrentlyDown(keys[i].toString()[0]);
+            if (! dn) keyOff[i] = false; else if (mod && ! keyDown[i]) keyOff[i] = true;   // Ctrl+Q is a shortcut, not pad Q, also when Ctrl is let go first
+            const bool d = dn && ! keyOff[i]; if (d != keyDown[i]) { keyDown[i] = d; if (d) e.padDown(e.pads[i]); else e.padUp(e.pads[i]); } } }
     Param* lastHist = nullptr; int lastVF = 0;
-    bool keyPressed(const KeyPress& k) override { if (k == KeyPress::spaceKey) { e.padStopAll(); return true; } if (k == KeyPress::escapeKey) { if (dlg) dlg->close(); else if (e.learn) { e.learn = false; repaint(); } return true; } return false; }
+    bool keyPressed(const KeyPress& k) override { if (k.getModifiers().isCtrlDown() || k.getModifiers().isCommandDown() || k.getModifiers().isAltDown()) { const var keys = Model::m("keys"); for (int i = 0; i < NPAD; ++i) if (! keyDown[i] && CharacterFunctions::toLowerCase((juce_wchar) k.getKeyCode()) == keys[i].toString().toLowerCase()[0]) keyOff[i] = true; }
+        if (k == KeyPress::spaceKey) { e.padStopAll(); return true; } if (k == KeyPress::escapeKey) { if (dlg) dlg->close(); else if (e.learn) { e.learn = false; repaint(); } return true; } return menuKey && menuKey(k); }
     void mouseDown(const MouseEvent&) override { grabKeyboardFocus(); }
     void mouseDoubleClick(const MouseEvent& ev) override { if (ev.position.x < 30 || ev.position.x > W - 30) if (defaultSize) defaultSize(); } std::function<void()> defaultSize;
     bool isInterestedInFileDrag(const StringArray&) override { return true; }
@@ -258,7 +261,8 @@ public:
     void padEditor(Pad& pd);
     void loadPadDialog(Pad& pd) { chooser = std::make_unique<FileChooser>("Sound for pad " + String(pd.i + 1), File(), e.fmt.getWildcardForAllFormats()); Pad* pp = &pd; chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pp] (const FileChooser& fc) { if (! fc.getResult().existsAsFile()) return; if (e.padLoadFile(*pp, fc.getResult())) say("Loaded on pad " + String(pp->i + 1) + ": " + pp->name); else say("Could not read that sound"); if (dlg && padEditHost == &pp->host && reopenPad) reopenPad(); }); }
     // ---------- other views and dialogs ----------
-    void buildRouting(); void buildVideo(float x); void settingsDialog(); void scenesDialog(); void guideDialog(); void aboutDialog(); void saveScene();
+    void buildRouting(); void buildVideo(float x); void settingsDialog(); void scenesDialog(); void guideDialog(); void aboutDialog(); void saveScene(); void renameScene(bool reopen); void deleteScene(); void exportScene(); void importScene(bool reopen); void showVideo(); void openGearUpdater(); void toggleRecord(); void toggleLive();
+    std::function<bool(const KeyPress&)> menuKey;   // Ctrl shortcuts of the menus (AppMenu.h)
     void showDialog(Dialog* d) { if (auto* old = dlg.release()) { old->setVisible(false); old->onClose = nullptr; MessageManager::callAsync([old] { delete old; }); } dlg.reset(d); addAndMakeVisible(d); d->setBounds(getLocalBounds()); d->bg.setBounds(d->getLocalBounds()); d->toFront(true); d->onTip = onTip; }
     void closeDialog() { if (! dlg) return; auto f = dlg->onClose; Dialog* was = dlg.get(); MessageManager::callAsync([this, f, was] { if (dlg.get() != was) return; dlg.reset(); padEditHost = nullptr; reopenPad = nullptr; if (f) f(); if (saveSettings) saveSettings(); grabKeyboardFocus(); }); }
 };

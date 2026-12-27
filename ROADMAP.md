@@ -61,3 +61,8 @@ Untested on real hardware: GPU encoders, real camera modes, web pages on Windows
 Done: `packaging/flatpak` (ffmpeg 8.1.4, PipeWire tools, runtime 25.08), `.github/workflows/flatpak.yml` builds it, runs the self test inside and uploads `Streameowr-linux.flatpak` to a release.
 Done (0.10.7): built inside the release run and put in the zip (Gear Updater), checked on a clean computer, UPDATE downloads and opens the new file.
 Not done: real desktop test (Wayland screen, camera, GPU); Flathub submission; browser for web pages.
+
+## Menus (0.10.8)
+
+Done: File, Edit, View, Mixer, Stream, Help in KDE's top bar (`GlobalMenu.h`, shared with WhiskerMix) and the macOS menu bar, from one model (`AppMenu.h`). Tested in Plasma 5.27 on X11 and from outside the Flatpak in CI (`tests/menu_host.py`).
+Not done: tried on a real Mac; an undo.

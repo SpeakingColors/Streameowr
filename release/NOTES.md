@@ -1,5 +1,11 @@
 Test build of the Streameowr app for Windows, macOS and Linux.
 
+New in 0.10.8
+- Menus in the desktop's own menu bar: File, Edit, View, Mixer, Stream and Help, on KDE Plasma (Global Menu) and on macOS.
+- Keyboard shortcuts on every system, for example Ctrl+S saves the scene, Ctrl+1 to 3 switch the view, Ctrl+R records, F11 is full screen. The list is in the manual.
+- MIXER, SAVE, DETACH and similar buttons: the words sit in the middle again.
+- About: buttons for GitHub and Studio 87 Gear Updater.
+
 New in 0.10.7
 - Linux: installing is a double click. Download Streameowr-linux.flatpak, double click it, press Install. Everything it needs comes along, ffmpeg included.
 - Linux: Studio 87 Gear Updater can install and update it now. Before, the file was missing from the zip Gear Updater downloads, so it only opened a folder.

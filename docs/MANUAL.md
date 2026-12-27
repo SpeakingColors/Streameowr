@@ -12,6 +12,24 @@ Version 0.9. Studio 87, cat suite. Free and open source.
 - The first start is a **Clean Slate**: nothing changed, no effects, empty pads. Press ► next to the scene name to load **Demo: Streamer**: a ready voice chain and pads full of sounds.
 - **AUDIO ON** in the top bar is a panic button. If anything ever goes wrong, press it and every sound is cut at once. Press it again to bring the sound back.
 
+## 1a. The menus: File, Edit, View, Mixer, Stream, Help
+On macOS, and on Linux desktops with a menu bar at the top (KDE Plasma with the Global Menu widget), Streameowr shows its menus there. Everything in them also has its place in the window, so nothing is missing where there is no such bar.
+
+| Shortcut | Does |
+|---|---|
+| Ctrl+S | save the scene |
+| Ctrl+O, Ctrl+E | import, export a scene file |
+| Ctrl+comma | Settings |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Mixer, Routing, Video |
+| Ctrl+0, F11 | window at 100%, full screen |
+| Ctrl+M | MIDI learn |
+| Ctrl+R | record |
+| Space | stop all pads |
+| F1 | quick guide |
+| Ctrl+Q | quit |
+
+The shortcuts work on every system (Cmd instead of Ctrl on a Mac). Going live has no shortcut on purpose.
+
 ## 1b. First setup: the sound card
 1. Press SETTINGS. Under SOUND CARD pick your audio interface for Output and Input, and tick the channels you use.
 2. MASTER PLAYS ON: choose the outputs your headphones or speakers are on.
